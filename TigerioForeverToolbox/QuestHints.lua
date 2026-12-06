@@ -1,1 +1,0 @@
--- Quest target recognition is handled by QuestNameplates without chat notices.
