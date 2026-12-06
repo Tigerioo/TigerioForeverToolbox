@@ -1,18 +1,16 @@
 ## Interface: 16001
 ## Title: Tigerio's Forever Toolbox
-## Notes: 面向《魔兽世界：无限》的模块化工具箱：战斗 HUD、全职业增益监控、界面与动作条、练级辅助与冒险编年史。
+## Notes: 面向《魔兽世界：无限》的练级与冒险准备工具箱：背包装备升级提示、专业进度、副本任务、武器大师、商人自动化、邮箱快捷收件人与冒险编年史（界面与战斗 HUD 模块已迁入 TigerUI）。
 ## Author: 陌上猛虎
-## Version: 0.2.0
+## Version: 0.3.0
 ## SavedVariables: TigerioForeverToolboxDB
-## OptionalDeps: AdventureJournal, QuestieDB, Questie, BaiYunFeiQuestieCN
+## OptionalDeps: TigerUI, ProfStar, ForeverTale, AdventureJournal, QuestieDB, Questie, BaiYunFeiQuestieCN
 
 # 1. Core Foundation
 Core\Safe.lua
 Core\Events.lua
-Core\ClassInfo.lua
 Core\DB.lua
 Core\Addon.lua
-Core\LayoutEdit.lua
 
 # 2. Unified UI Shell & Widgets
 UI\Theme.lua
@@ -20,7 +18,7 @@ UI\Widgets.lua
 UI\Shell.lua
 UI\SchemaForm.lua
 
-# 3. Chronicle & Telemetry Modules
+# 3. Chronicle & Telemetry Modules (100% compatible with tools/tigerio_stats)
 Modules\Chronicle\PlayedTime.lua
 Modules\Chronicle\Calendar.lua
 Modules\Chronicle\MapTime.lua
@@ -32,16 +30,13 @@ Modules\Chronicle\LuckCatalog.lua
 Modules\Chronicle\LuckCore.lua
 Modules\Chronicle\LuckUI.lua
 
-# 4. Leveling & Daily QoL Modules
+# 4. Leveling & Adventure Prep Modules
 Modules\Leveling\MailRecipientsData.lua
 Modules\Leveling\MailRecipientsUI.lua
 Modules\Leveling\ProfessionProgress.lua
 Modules\Leveling\ProfessionProgressUI.lua
 Modules\Leveling\GearHints.lua
 Modules\Leveling\GearPopup.lua
-Modules\Leveling\QuestNameplates.lua
-Modules\Leveling\ServiceHints.lua
-Modules\Leveling\ServiceNameplates.lua
 Modules\Leveling\DungeonGuideData.lua
 Modules\Leveling\QuestieDungeonSource.lua
 Modules\Leveling\DungeonGuide.lua
@@ -49,46 +44,12 @@ Modules\Leveling\WeaponMastersData.lua
 Modules\Leveling\WeaponMasters.lua
 Modules\Leveling\MerchantAutomation.lua
 
-# 5. Combat HUD, Class Plugins & Universal Buff Monitor
-Modules\Combat\HUDCast.lua
-Modules\Combat\HUDTargetState.lua
-Modules\Combat\TargetOfTarget.lua
-Modules\Combat\ClassPlugins\Registry.lua
-Modules\Combat\ClassPlugins\ShamanTotems.lua
-Modules\Combat\ClassPlugins\ShamanImbue.lua
-Modules\Combat\ClassPlugins\WarriorStance.lua
-Modules\Combat\ClassPlugins\ComboPoints.lua
-Modules\Combat\BuffMonitor.lua
-Modules\Combat\HUD\NativeBridge.lua
-Modules\Combat\HUD\KeyBindings.lua
-Modules\Combat\HUD\Runtime.lua
-Modules\Combat\FocusDetails.lua
-Modules\Combat\FocusFrame.lua
-Modules\Combat\PartyFrames.lua
-Modules\Combat\BagCooldown.lua
-Modules\Combat\HUD\Config.lua
-Modules\Combat\BuffMonitorConfig.lua
-
-# 6. Interface Skinning, Action Bars & Layout
-Modules\Interface\FrameMover.lua
-Modules\Interface\ActionBarStyle.lua
-Modules\Interface\ActionBarRows.lua
-Modules\Interface\MapButtons.lua
-Modules\Interface\MapStyle.lua
-Modules\Interface\TopBuffScale.lua
-Modules\Interface\ChatStyle.lua
-Modules\Interface\ChatFilter.lua
-Modules\Interface\GroupStyle.lua
-Modules\Interface\ProgressStyle.lua
-Modules\Interface\MicroMenuStyle.lua
-
-# 7. Declarative Settings Pages & Unified Entry Points
-UI\Pages\GlobalUIPage.lua
+# 5. Settings Pages & Unified Entry Points
 UI\Pages\LevelingPage.lua
 UI\Pages\ProfilesPage.lua
 UI\EntryPoints.lua
 
-# 8. Meta & Diagnostics
+# 6. Meta & Diagnostics
 Meta\ChangeLogData.lua
 Meta\ChangeLogUI.lua
 Meta\Diagnostics.lua

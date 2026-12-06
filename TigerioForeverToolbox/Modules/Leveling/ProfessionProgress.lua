@@ -125,6 +125,10 @@ end
 
 local function report(data)
     if data.remindersEnabled ~= true then return end
+    -- Politely yield chat reminders when dedicated profession addon ProfStar is active.
+    if toolbox.Safe and type(toolbox.Safe.isAddonLoaded) == "function" and toolbox.Safe.isAddonLoaded("ProfStar") then
+        return
+    end
     if inCombat() then pendingNotice = true; return end
     pendingNotice = false
     local current = {}

@@ -22,7 +22,7 @@ end
 local function createWindow()
     local f = toolbox.createNativeWindow("TigerioForeverToolboxProfiles", "Tigerio 的无限升级工具箱", 800, 540, "profiles")
     Widgets.Label(f, 28, 40, "配置方案（Profile）", "GameFontNormalLarge")
-    local sub = Widgets.Label(f, 225, 46, "多角色共享界面、动作条、商店与练级设置；HUD 技能与增益监控仍按角色独立保存", "GameFontHighlightSmall", 545)
+    local sub = Widgets.Label(f, 225, 46, "多角色共享商店自动化与练级辅助设置；冒险编年史按角色独立记录", "GameFontHighlightSmall", 545)
     sub:SetTextColor(0.72, 0.67, 0.58)
     Widgets.Divider(f, 22, 74, 755)
     Widgets.Section(f, 18, 86, 372, 396)

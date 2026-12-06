@@ -1,7 +1,8 @@
 -- Shared visual tokens matching WoW: Forever's bronze-and-gold native aesthetic.
+-- Automatically harmonizes with TigerUI_API.GetThemeTokens() when TigerUI is loaded.
 local _, toolbox = ...
 
-toolbox.Theme = {
+local Theme = {
     BG_MAIN      = {30 / 255, 23 / 255, 18 / 255, 0.96},
     BG_SIDEBAR   = {20 / 255, 15 / 255, 12 / 255, 0.96},
     BTN_BG       = {0.14, 0.105, 0.075, 0.95},
@@ -14,3 +15,15 @@ toolbox.Theme = {
     TEXT_DIM     = {0.50, 0.47, 0.42, 1.0},
     ICON_PATH    = "Interface\\AddOns\\TigerioForeverToolbox\\Media\\ToolboxIcon.tga",
 }
+
+function Theme.SyncFromTigerUI()
+    local api = _G.TigerUI_API
+    if type(api) ~= "table" or type(api.GetThemeTokens) ~= "function" then return end
+    local ok, tokens = pcall(api.GetThemeTokens)
+    if not ok or type(tokens) ~= "table" then return end
+    for _, key in ipairs({"BG_MAIN", "BG_SIDEBAR", "BTN_BG", "BTN_ACTIVE", "BTN_HOVER", "BORDER_GOLD", "ACCENT_GOLD", "TEXT_NORMAL", "TEXT_MUTED", "TEXT_DIM"}) do
+        if type(tokens[key]) == "table" then Theme[key] = tokens[key] end
+    end
+end
+
+toolbox.Theme = Theme

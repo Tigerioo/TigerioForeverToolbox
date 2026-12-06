@@ -1,12 +1,10 @@
--- Single-window master Shell with grouped left navigation tree.
--- Replaces the legacy 10-window / 100-sidetab NativeUI architecture while remaining
--- 100% compatible with existing pages via toolbox.createNativeWindow().
+-- Single-window master Shell for TigerioForeverToolbox v0.3.0 (focused on Leveling & Adventure Chronicle).
+-- Combat HUD, UnitFrames, ActionBars, Minimap, Chat, and Nameplates now live in TigerUI (/tui).
 local _, toolbox = ...
 local Safe = toolbox.Safe
 local Events = toolbox.Events
 local Addon = toolbox.Addon
 local DB = toolbox.DB
-local LayoutEdit = toolbox.LayoutEdit
 local Theme = toolbox.Theme
 local Widgets = toolbox.Widgets
 
@@ -18,41 +16,28 @@ local SIDEBAR_WIDTH = 178
 
 local NAV_GROUPS = {
     {
-        title = "战斗与职业",
-        items = {
-            {key = "hud",        name = "战斗 HUD",   icon = "Interface\\Icons\\Ability_Warrior_BattleShout", method = "toggleHUDSettings",        frame = "TigerioForeverToolboxHUDSettings"},
-            {key = "buffs",      name = "增益监控",   icon = "Interface\\Icons\\Spell_Nature_LightningShield", method = "toggleBuffConfig",         frame = "TigerioForeverToolboxBuffConfig"},
-        },
-    },
-    {
-        title = "界面与布局",
-        items = {
-            {key = "globalui",   name = "界面与动作条", icon = "Interface\\Icons\\INV_Misc_Spyglass_03",       method = "toggleGlobalUI",           frame = "TigerioForeverToolboxGlobalUI"},
-        },
-    },
-    {
         title = "练级与日常",
         items = {
-            {key = "leveling",   name = "练级与辅助", icon = "Interface\\Icons\\INV_Misc_Bag_08",              method = "toggleLevelingConfig",     frame = "TigerioForeverToolboxLevelingConfig"},
-            {key = "profession", name = "专业进度",   icon = "Interface\\Icons\\Trade_Mining",                 method = "toggleProfessionProgress", frame = "TigerioForeverToolboxProfessionProgress"},
-            {key = "dungeon",    name = "副本任务",   icon = "Interface\\Icons\\INV_Misc_Map02",               method = "toggleDungeonGuide",       frame = "TigerioForeverToolboxDungeonGuide"},
-            {key = "weapon",     name = "武器大师",   icon = "Interface\\Icons\\INV_Sword_04",                 method = "toggleWeaponMasters",      frame = "TigerioForeverToolboxWeaponMasters"},
+            {key = "leveling",   name = "练级与辅助", icon = "Interface\\Icons\\INV_Misc_Bag_08",         method = "toggleLevelingConfig",     frame = "TigerioForeverToolboxLevelingConfig"},
+            {key = "profession", name = "专业进度",   icon = "Interface\\Icons\\Trade_Mining",            method = "toggleProfessionProgress", frame = "TigerioForeverToolboxProfessionProgress"},
+            {key = "dungeon",    name = "副本任务",   icon = "Interface\\Icons\\INV_Misc_Map02",          method = "toggleDungeonGuide",       frame = "TigerioForeverToolboxDungeonGuide"},
+            {key = "weapon",     name = "武器大师",   icon = "Interface\\Icons\\INV_Sword_04",            method = "toggleWeaponMasters",      frame = "TigerioForeverToolboxWeaponMasters"},
         },
     },
     {
         title = "冒险编年史",
         items = {
-            {key = "calendar",   name = "升级日历",   icon = "Interface\\Icons\\INV_Misc_PocketWatch_01",      method = "toggleCalendar",           frame = "TigerioForeverToolboxFrame"},
-            {key = "maptime",    name = "地图时长",   icon = "Interface\\Icons\\INV_Misc_Map_01",              method = "toggleMapTime",            frame = "TigerioForeverToolboxMapTime"},
-            {key = "companions", name = "同行记录",   icon = "Interface\\Icons\\INV_Misc_Book_09",             method = "toggleCompanions",         frame = "TigerioForeverToolboxCompanionsFrame"},
-            {key = "luck",       name = "奇珍图鉴",   icon = "Interface\\Icons\\INV_Misc_Gem_Pearl_05",        method = "toggleLuckCollection",     frame = "TigerioForeverToolboxLuckFrame"},
+            {key = "calendar",   name = "升级日历",   icon = "Interface\\Icons\\INV_Misc_PocketWatch_01", method = "toggleCalendar",           frame = "TigerioForeverToolboxFrame"},
+            {key = "maptime",    name = "地图时长",   icon = "Interface\\Icons\\INV_Misc_Map_01",         method = "toggleMapTime",            frame = "TigerioForeverToolboxMapTime"},
+            {key = "companions", name = "同行记录",   icon = "Interface\\Icons\\INV_Misc_Book_09",        method = "toggleCompanions",         frame = "TigerioForeverToolboxCompanionsFrame"},
+            {key = "luck",       name = "奇珍图鉴",   icon = "Interface\\Icons\\INV_Misc_Gem_Pearl_05",   method = "toggleLuckCollection",     frame = "TigerioForeverToolboxLuckFrame"},
         },
     },
     {
         title = "系统",
         items = {
-            {key = "profiles",   name = "配置方案",   icon = "Interface\\Icons\\INV_Scroll_03",                method = "toggleProfilesPage",       frame = "TigerioForeverToolboxProfiles"},
-            {key = "changelog",  name = "更新日志",   icon = "Interface\\Icons\\INV_Misc_Note_01",             method = "toggleChangelog",          frame = "TigerioForeverToolboxChangelog"},
+            {key = "profiles",   name = "配置方案",   icon = "Interface\\Icons\\INV_Scroll_03",           method = "toggleProfilesPage",       frame = "TigerioForeverToolboxProfiles"},
+            {key = "changelog",  name = "更新日志",   icon = "Interface\\Icons\\INV_Misc_Note_01",        method = "toggleChangelog",          frame = "TigerioForeverToolboxChangelog"},
         },
     },
 }
@@ -68,11 +53,13 @@ local shellFrame
 local navButtons = {}
 local mountedPages = {}   -- pageKey -> frame
 local activePage = nil
-local lastPage = "globalui"
+local lastPage = "leveling"
 local switching = false
 
 local function updateSidebarVisuals()
     if not shellFrame then return end
+    Theme.SyncFromTigerUI()
+    if shellFrame.Bg then shellFrame.Bg:SetColorTexture(unpack(Theme.BG_MAIN)) end
     for key, btn in pairs(navButtons) do
         local isSelected = (key == activePage)
         if isSelected then
@@ -87,19 +74,19 @@ local function updateSidebarVisuals()
             btn.icon:SetAlpha(0.8)
         end
     end
-    if shellFrame.layoutBtn then
-        local editing = LayoutEdit.IsEditing()
-        shellFrame.layoutBtn.caption:SetText(editing and "锁定布局" or "编辑布局")
-        Widgets.SetButtonActive(shellFrame.layoutBtn, editing)
-    end
     if shellFrame.profileBadge then
         local name = DB.GetActiveProfileName()
         shellFrame.profileBadge.caption:SetText("方案：" .. name)
+    end
+    if shellFrame.tigerUIBtn then
+        local hasTUI = type(_G.TigerUI_API) == "table" and type(_G.TigerUI_API.OpenConfig) == "function"
+        shellFrame.tigerUIBtn.caption:SetText(hasTUI and "打开 TigerUI (/tui)" or "界面设置已迁入 TigerUI")
     end
 end
 
 local function ensureShell()
     if shellFrame then return shellFrame end
+    Theme.SyncFromTigerUI()
 
     local f = CreateFrame("Frame", "TigerioForeverToolboxMainFrame", UIParent, "PortraitFrameTemplate")
     f:Hide()
@@ -119,7 +106,6 @@ local function ensureShell()
         f:SetPortraitTextureRaw(Theme.ICON_PATH)
     end
 
-    -- Credits and quick profile pill on title layer.
     local titleParent = f.TitleContainer or f
     local creditsLayer = CreateFrame("Frame", nil, titleParent)
     creditsLayer:SetAllPoints(titleParent)
@@ -130,7 +116,6 @@ local function ensureShell()
     credits:SetJustifyH("RIGHT")
     credits:SetText("v" .. Addon.GetVersion() .. " · 陌上猛虎")
 
-    -- Left sidebar container
     local sidebar = CreateFrame("Frame", nil, f)
     sidebar:SetPoint("TOPLEFT", 8, -60)
     sidebar:SetPoint("BOTTOMLEFT", 8, 10)
@@ -144,17 +129,17 @@ local function ensureShell()
     sep:SetWidth(1)
     sep:SetColorTexture(unpack(Theme.BORDER_GOLD))
 
-    local y = 6
+    local y = 8
     for _, group in ipairs(NAV_GROUPS) do
         local header = sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         header:SetPoint("TOPLEFT", 12, -y)
         header:SetTextColor(0.75, 0.62, 0.36)
         header:SetText(group.title)
-        y = y + 14
+        y = y + 16
         for _, item in ipairs(group.items) do
             local key = item.key
             local btn = CreateFrame("Button", nil, sidebar)
-            btn:SetSize(SIDEBAR_WIDTH - 10, 22)
+            btn:SetSize(SIDEBAR_WIDTH - 10, 24)
             btn:SetPoint("TOPLEFT", 5, -y)
             local bg = btn:CreateTexture(nil, "BACKGROUND")
             bg:SetAllPoints(); bg:SetColorTexture(0, 0, 0, 0)
@@ -164,7 +149,7 @@ local function ensureShell()
             ind:SetPoint("TOPLEFT", 0, -2); ind:SetPoint("BOTTOMLEFT", 0, 2); ind:SetWidth(3)
             ind:SetColorTexture(unpack(Theme.ACCENT_GOLD)); ind:Hide()
             local icon = btn:CreateTexture(nil, "ARTWORK")
-            icon:SetSize(15, 15); icon:SetPoint("LEFT", 8, 0)
+            icon:SetSize(16, 16); icon:SetPoint("LEFT", 8, 0)
             icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
             icon:SetTexture(item.icon)
             local caption = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -173,32 +158,29 @@ local function ensureShell()
             btn.background, btn.indicator, btn.icon, btn.caption = bg, ind, icon, caption
             btn:SetScript("OnClick", function() Shell.Open(key) end)
             navButtons[key] = btn
-            y = y + 23
+            y = y + 25
         end
-        y = y + 5
+        y = y + 8
     end
 
-    -- Sidebar bottom quick tools: Profile pill, Layout Edit Mode, Chat Filter floating window.
-    local profileBadge = Widgets.Button(sidebar, SIDEBAR_WIDTH - 16, 22, "方案：Default", function()
+    -- Sidebar bottom quick tools: Profile pill & TigerUI companion jump button.
+    local profileBadge = Widgets.Button(sidebar, SIDEBAR_WIDTH - 16, 24, "方案：Default", function()
         Shell.Open("profiles")
     end)
-    profileBadge:SetPoint("BOTTOMLEFT", 8, 60)
+    profileBadge:SetPoint("BOTTOMLEFT", 8, 38)
     f.profileBadge = profileBadge
 
-    local layoutBtn = Widgets.Button(sidebar, SIDEBAR_WIDTH - 16, 22, "编辑布局", function()
-        LayoutEdit.Toggle()
-        updateSidebarVisuals()
+    local tigerUIBtn = Widgets.Button(sidebar, SIDEBAR_WIDTH - 16, 24, "打开 TigerUI (/tui)", function()
+        if type(_G.TigerUI_API) == "table" and type(_G.TigerUI_API.OpenConfig) == "function" then
+            Shell.Close()
+            pcall(_G.TigerUI_API.OpenConfig)
+        elseif DEFAULT_CHAT_FRAME then
+            DEFAULT_CHAT_FRAME:AddMessage("|cffffd100[Tigerio 工具箱]|r 战斗 HUD、小地图、动作条、姓名板等界面模块已迁入独立插件 |cff4dd0e1TigerUI|r，安装启用后使用 /tui 配置。")
+        end
     end)
-    layoutBtn:SetPoint("BOTTOMLEFT", 8, 34)
-    f.layoutBtn = layoutBtn
+    tigerUIBtn:SetPoint("BOTTOMLEFT", 8, 8)
+    f.tigerUIBtn = tigerUIBtn
 
-    local chatBtn = Widgets.Button(sidebar, SIDEBAR_WIDTH - 16, 22, "悬浮聊天过滤", function()
-        if type(toolbox.toggleChatFilter) == "function" then toolbox.toggleChatFilter() end
-    end)
-    chatBtn:SetPoint("BOTTOMLEFT", 8, 8)
-    f.chatBtn = chatBtn
-
-    -- Right viewport host sized to accommodate existing 800x540 pages cleanly.
     local viewport = CreateFrame("Frame", nil, f)
     viewport:SetPoint("TOPLEFT", 186, -24)
     viewport:SetSize(800, 540)
@@ -223,7 +205,6 @@ local function ensureShell()
     return f
 end
 
--- Backwards-compatible embedded page factory used by all Toolbox views.
 function toolbox.createNativeWindow(name, title, width, height, pageKey)
     local shell = ensureShell()
     local page = CreateFrame("Frame", name, shell.viewport)
@@ -241,7 +222,7 @@ function toolbox.createNativeWindow(name, title, width, height, pageKey)
             return
         end
         switching = true
-        for k, other in pairs(mountedPages) do
+        for _, other in pairs(mountedPages) do
             if other ~= self and other:IsShown() then other:Hide() end
         end
         if not shell:IsShown() then shell:Show() end
@@ -276,7 +257,7 @@ function Shell.ActivePage()
 end
 
 function Shell.Open(pageKey)
-    local key = pageKey or lastPage or "globalui"
+    local key = pageKey or lastPage or "leveling"
     local entry = pageIndex[key]
     if not entry then return false end
     if key == "luck" and Safe.inCombat() then
@@ -320,8 +301,7 @@ function Shell.Toggle(pageKey)
         Shell.Close()
         return
     end
-    Shell.Open(pageKey or lastPage or "globalui")
+    Shell.Open(pageKey or lastPage or "leveling")
 end
 
-Events.On("Shell", "LAYOUT_EDIT_CHANGED", updateSidebarVisuals)
 Events.On("Shell", "PROFILE_CHANGED", updateSidebarVisuals)

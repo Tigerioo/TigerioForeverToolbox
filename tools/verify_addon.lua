@@ -1,4 +1,4 @@
--- Automated static & mock-runtime verification suite for TigerioForeverToolbox (LuaJIT / Lua 5.1).
+-- Automated static & mock-runtime verification suite for TigerioForeverToolbox v0.3.0 (LuaJIT / Lua 5.1).
 -- Run from repo root: luajit tools/verify_addon.lua
 
 local ADDON_DIR = "TigerioForeverToolbox"
@@ -18,7 +18,13 @@ end
 local tocFiles = {}
 local tocSet = {}
 local f = assert(io.open(TOC_PATH, "r"), "Cannot open " .. TOC_PATH)
-for line in f:lines() do
+local tocText = f:read("*a")
+f:close()
+
+check("TOC Version is 0.3.0", tocText:find("## Version: 0.3.0", 1, true) ~= nil)
+check("TOC OptionalDeps includes TigerUI", tocText:find("TigerUI", 1, true) ~= nil)
+
+for line in tocText:gmatch("[^\r\n]+") do
     local s = line:match("^%s*(.-)%s*$")
     if s ~= "" and not s:match("^#") then
         local posix = ADDON_DIR .. "/" .. s:gsub("\\", "/")
@@ -26,9 +32,8 @@ for line in f:lines() do
         tocSet[posix] = true
     end
 end
-f:close()
 
-check("TOC has files", #tocFiles > 40, "count=" .. #tocFiles)
+check("Slimmed TOC has ~36 core/chronicle/leveling files", #tocFiles >= 30 and #tocFiles <= 42, "count=" .. #tocFiles)
 
 for _, path in ipairs(tocFiles) do
     local fh = io.open(path, "r")
@@ -42,15 +47,16 @@ end
 
 -- Check no orphan .lua files exist under TigerioForeverToolbox/
 local pipe = io.popen('find "' .. ADDON_DIR .. '" -name "*.lua" | sort')
-local diskFiles = {}
 for line in pipe:lines() do
-    diskFiles[#diskFiles + 1] = line
     check("Disk file registered in TOC: " .. line, tocSet[line] == true)
+    check("No Combat/Interface files left behind: " .. line,
+        not line:find("Modules/Combat/", 1, true) and not line:find("Modules/Interface/", 1, true))
 end
 pipe:close()
 
 -- 2. Build a realistic WoW Interface 16001 mock environment
 local function runScenario(scenarioName, opts)
+    opts = opts or {}
     local env = {}
     setmetatable(env, {__index = _G})
     env._G = env
@@ -58,7 +64,14 @@ local function runScenario(scenarioName, opts)
     local frames = {}
     local inCombat = false
     local currentTime = 1000
-    local activeAuras = opts.auras or {}
+    local loadedAddons = opts.loadedAddons or {}
+    local printLog = {}
+
+    function env.print(...)
+        local parts = {}
+        for i = 1, select("#", ...) do parts[i] = tostring(select(i, ...)) end
+        printLog[#printLog + 1] = table.concat(parts, " ")
+    end
 
     local function makeWidget(kind, name, parent, isSub)
         local obj = {
@@ -124,13 +137,12 @@ local function runScenario(scenarioName, opts)
         function obj:SetPortraitTextureRaw() end
         function obj:SetAlpha(a) self._alpha = a end
         function obj:GetAlpha() return self._alpha end
-        function obj:SetAlphaFromBoolean() end
         function obj:SetScale(s) self._scale = s end
         function obj:GetScale() return self._scale end
         function obj:SetTexture() return true end
         function obj:SetAtlas() end
         function obj:SetTexCoord() end
-        function obj:SetColorTexture() end
+        function obj:SetColorTexture(...) self._color = {...} end
         function obj:SetVertexColor() end
         function obj:SetDesaturated() end
         function obj:SetBlendMode() end
@@ -141,7 +153,7 @@ local function runScenario(scenarioName, opts)
         function obj:SetRotatesTexture() end
         function obj:SetStatusBarTexture() end
         function obj:SetStatusBarColor() end
-        function obj:GetStatusBarTexture() return makeWidget("Texture", nil, self) end
+        function obj:GetStatusBarTexture() return makeWidget("Texture", nil, self, true) end
         function obj:SetMinMaxValues() end
         function obj:SetValue() end
         function obj:SetText(t) self._text = tostring(t or "") end
@@ -188,39 +200,16 @@ local function runScenario(scenarioName, opts)
         end
         function obj:SetAttribute(k, v) self._attrs[k] = v end
         function obj:GetAttribute(k) return self._attrs[k] end
-        function obj:SetFrameRef() end
-        function obj:SetDrawSwipe() end
-        function obj:SetDrawEdge() end
-        function obj:SetHideCountdownNumbers() end
-        function obj:SetCooldown() end
-        function obj:SetCooldownFromDurationObject() end
-        function obj:SetScript(ev, fn)
-            self._scripts[ev] = fn and {fn} or nil
-        end
+        function obj:SetScript(ev, fn) self._scripts[ev] = fn and {fn} or nil end
         function obj:HookScript(ev, fn)
             self._scripts[ev] = self._scripts[ev] or {}
             self._scripts[ev][#self._scripts[ev] + 1] = fn
         end
         function obj:RegisterEvent(ev) self._events[ev] = true end
         function obj:UnregisterEvent(ev) self._events[ev] = nil end
-        function obj:CreateTexture() return makeWidget("Texture", nil, self) end
-        function obj:CreateMaskTexture() return makeWidget("MaskTexture", nil, self) end
-        function obj:CreateFontString() return makeWidget("FontString", nil, self) end
-        function obj:CreateAnimationGroup()
-            local g = makeWidget("AnimationGroup", nil, self)
-            function g:CreateAnimation()
-                local a = makeWidget("Animation", nil, g)
-                function a:SetScaleFrom() end
-                function a:SetScaleTo() end
-                function a:SetFromAlpha() end
-                function a:SetToAlpha() end
-                function a:SetDuration() end
-                return a
-            end
-            function g:Play() end
-            function g:Stop() end
-            return g
-        end
+        function obj:CreateTexture() return makeWidget("Texture", nil, self, true) end
+        function obj:CreateMaskTexture() return makeWidget("MaskTexture", nil, self, true) end
+        function obj:CreateFontString() return makeWidget("FontString", nil, self, true) end
         if kind == "Frame" and not isSub then
             obj.Bg = makeWidget("Texture", nil, obj, true)
             obj.TitleContainer = makeWidget("Frame", nil, obj, true)
@@ -233,52 +222,18 @@ local function runScenario(scenarioName, opts)
     end
 
     env.UIParent = makeWidget("Frame", "UIParent", nil)
-    env.BuffFrame = makeWidget("Frame", "BuffFrame", env.UIParent)
-    env.PlayerFrame = makeWidget("Frame", "PlayerFrame", env.UIParent)
-    env.TargetFrame = makeWidget("Frame", "TargetFrame", env.UIParent)
     env.Minimap = makeWidget("Frame", "Minimap", env.UIParent)
     env.DEFAULT_CHAT_FRAME = makeWidget("Frame", "DEFAULT_CHAT_FRAME", env.UIParent)
     env.GameTooltip = makeWidget("Frame", "GameTooltip", env.UIParent)
     function env.GameTooltip:SetOwner() end
     function env.GameTooltip:AddLine() end
-    function env.GameTooltip:SetSpellByID() end
     function env.GameTooltip:IsOwned() return false end
-    env.SpellFlyout = makeWidget("Frame", "SpellFlyout", env.UIParent)
     env.time = os.time
     env.date = os.date
     env.UISpecialFrames = {}
     env.SlashCmdList = {}
 
-    -- Mock Blizzard action bars for ActionBarRows & ActionBarStyle testing
-    for _, barName in ipairs({"MainActionBar", "MultiBarBottomLeft", "MultiBarBottomRight", "MultiBarRight", "MultiBarLeft", "MultiBar5"}) do
-        local bar = makeWidget("Frame", barName, env.UIParent)
-        bar.actionButtons = {}
-        for i = 1, 12 do
-            local btn = makeWidget("Button", barName .. "Button" .. i, bar)
-            btn.action = i
-            function btn:CalculateAction() return i end
-            bar.actionButtons[i] = btn
-        end
-    end
-    for i = 1, 12 do
-        local btn = makeWidget("Button", "ActionButton" .. i, env.MainActionBar)
-        btn.action = i
-        function btn:CalculateAction() return i end
-    end
-    function env.GetActionBarPage() return 1 end
-    function env.GetBonusBarOffset() return 0 end
-    function env.GetActionInfo() return nil end
-    function env.GetBindingKey() return nil end
-    function env.GetBindingAction() return "" end
-    function env.GetBindingText(k) return k end
-    function env.SetOverrideBindingClick() end
-    function env.ClearOverrideBindings() end
-    function env.RegisterStateDriver() end
-    function env.UnregisterStateDriver() end
-
-    function env.CreateFrame(kind, name, parent, template)
-        return makeWidget(kind, name, parent)
-    end
+    function env.CreateFrame(kind, name, parent) return makeWidget(kind, name, parent) end
     function env.issecretvalue() return false end
     function env.canaccesstable(t) return type(t) == "table" end
     function env.InCombatLockdown() return inCombat end
@@ -291,73 +246,25 @@ local function runScenario(scenarioName, opts)
     function env.UnitLevel() return opts.level or 30 end
     function env.UnitExists(u) return u == "player" end
     function env.UnitIsPlayer(u) return u == "player" end
-    function env.UnitIsFriend() return false end
-    function env.UnitIsUnit(a, b) return a == b end
-    function env.UnitIsVisible() return true end
-    function env.UnitHealth() return 1000 end
-    function env.UnitHealthMax() return 1000 end
-    function env.UnitPower() return 50 end
-    function env.UnitPowerMax() return 100 end
-    function env.UnitPowerType() return 1, "RAGE", 1, 0, 0 end
-    function env.RegisterUnitWatch() end
-    function env.UnregisterUnitWatch() end
     function env.hooksecurefunc() end
-    function env.GetNumShapeshiftForms() return opts.classToken == "WARRIOR" and 2 or 0 end
-    function env.GetShapeshiftFormInfo(i)
-        if opts.classToken == "WARRIOR" and i == 1 then return 132349, true, true, 2457 end
-        return nil, false, false, nil
+
+    -- Mock Professions for ProfStar yield verification (Mining capped at 150/150)
+    function env.GetProfessions() return 1, nil, nil, nil, nil, nil end
+    function env.GetProfessionInfo(idx)
+        if idx == 1 then return "采矿", 136248, 150, 150, 0, 0, 186, 0 end
     end
 
-    local spellDB = {
-        [324]    = {name = "闪电之盾", iconID = 136051},
-        [408510] = {name = "水之护盾", iconID = 132315},
-        [131]    = {name = "水下呼吸", iconID = 136148},
-        [546]    = {name = "水上行走", iconID = 135863},
-        [6673]   = {name = "战斗怒吼", iconID = 132333},
-        [18499]  = {name = "狂暴之怒", iconID = 136009},
-        [2687]   = {name = "血性狂暴", iconID = 132277},
-        [12328]  = {name = "横扫攻击", iconID = 132306},
-    }
-    local knownSpells = opts.knownSpells or {}
-
-    env.Enum = {
-        SpellBookSpellBank = {Player = 0},
-        SpellBookItemType  = {Spell = 1},
-    }
     env.C_AddOns = {
-        GetAddOnMetadata = function(_, field) return field == "Version" and "0.2.0" or nil end,
-        IsAddOnLoaded = function() return false end,
+        GetAddOnMetadata = function(_, field) return field == "Version" and "0.3.0" or nil end,
+        IsAddOnLoaded = function(name) return loadedAddons[name] == true end,
         LoadAddOn = function() return false end,
-    }
-    env.C_Spell = {
-        GetSpellInfo = function(id) return spellDB[id] end,
-        GetSpellTexture = function(id) return spellDB[id] and spellDB[id].iconID or nil end,
-        GetSpellCooldown = function() return {startTime = 0, duration = 0, isOnGCD = false} end,
-        IsSpellUsable = function() return true, false end,
-        IsSpellInRange = function() return true end,
-    }
-    env.C_SpellBook = {
-        IsSpellKnown = function(id) return knownSpells[id] == true end,
-        GetNumSpellBookSkillLines = function() return 1 end,
-        GetSpellBookSkillLineInfo = function() return {itemIndexOffset = 0, numSpellBookItems = #opts.bookSpells} end,
-        GetSpellBookItemInfo = function(idx) return opts.bookSpells[idx] end,
-    }
-    env.C_Secrets = {
-        ShouldAurasBeSecret = function() return false end,
-        ShouldSpellAuraBeSecret = function() return false end,
-    }
-    env.C_UnitAuras = {
-        GetPlayerAuraBySpellID = function(id) return activeAuras[id] end,
-        GetAuraDataBySpellName = function(_, name)
-            for _, a in pairs(activeAuras) do if a.name == name then return a end end
-            return nil
-        end,
     }
     env.C_Map = {
         GetBestMapForUnit = function() return 1411 end,
         GetMapInfo = function(id) return {name = "杜隆塔尔", mapID = id} end,
     }
     env.TigerioForeverToolboxDB = opts.seedDB
+    env.TigerUI_API = opts.tigerUIAPI
 
     local toolbox = {}
     for _, path in ipairs(tocFiles) do
@@ -379,145 +286,111 @@ local function runScenario(scenarioName, opts)
         end
     end
 
-    local function setCombat(flag)
-        inCombat = flag
-        fire(flag and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED")
+    local function tick(delta)
+        currentTime = currentTime + (delta or 0.3)
+        for _, fr in ipairs(frames) do
+            if fr._scripts.OnUpdate then
+                for _, fn in ipairs(fr._scripts.OnUpdate) do
+                    local ok, err = pcall(fn, fr, delta or 0.3)
+                    check("[" .. scenarioName .. "] OnUpdate", ok, err)
+                end
+            end
+        end
     end
 
     fire("ADDON_LOADED", "TigerioForeverToolbox")
     fire("PLAYER_LOGIN")
     fire("PLAYER_ENTERING_WORLD", true, false)
+    tick(0.3)
 
-    return toolbox, env, fire, setCombat
+    return toolbox, env, {fire = fire, tick = tick, printLog = printLog, loadedAddons = loadedAddons}
 end
 
--- === SCENARIO A: Warrior with legacy v0.1.2 DB containing Shaman data ===
+-- === SCENARIO A: Standalone Toolbox v0.3.0 (without TigerUI / ProfStar) ===
 local seedDB = {
     characters = {
         ["Player-1-SHAMAN"] = {name = "旧萨满", realm = "无限服", days = {["2026-12-01"] = {seconds = 3600, levels = {{level = 20, when = 1796000000}}}}},
     },
     telemetry = {version = 1, characters = {["Player-1-SHAMAN"] = {name = "旧萨满", class = "SHAMAN", events = {}}}},
-    shamanBuffWatch = {
-        version = 1,
-        characters = {
-            ["Player-1-SHAMAN"] = {324, 408510, displayMode = "always"},
-        },
-    },
+    hud = {version = 1, characters = {["Player-1-SHAMAN"] = {enabled = true, slots = {[1] = 403}}}},
+    buffWatch = {version = 2, characters = {["Player-1-SHAMAN"] = {324, 408510, displayMode = "always"}}},
     globalUI = {version = 1, characters = {}},
 }
 
-local tbW, envW, fireW, setCombatW = runScenario("Warrior", {
+local tbA, envA, ctlA = runScenario("Standalone", {
     guid = "Player-1-WARRIOR",
     classToken = "WARRIOR",
     className = "战士",
     charName = "猛虎战",
     realm = "无限服",
     level = 25,
-    knownSpells = {[6673] = true, [18499] = true},
-    bookSpells = {
-        {spellID = 6673,  name = "战斗怒吼", subName = "等级 1", iconID = 132333, itemType = 1, isPassive = false, isOffSpec = false},
-        {spellID = 18499, name = "狂暴之怒", subName = "",       iconID = 136009, itemType = 1, isPassive = false, isOffSpec = false},
-    },
     seedDB = seedDB,
 })
 
-check("Warrior DB schema upgraded to v2", envW.TigerioForeverToolboxDB.schemaVersion == 2)
-check("Legacy characters preserved", envW.TigerioForeverToolboxDB.characters["Player-1-SHAMAN"] ~= nil)
-check("Legacy telemetry preserved", envW.TigerioForeverToolboxDB.telemetry.version == 1)
-check("Legacy Shaman buffs migrated to buffWatch",
-    envW.TigerioForeverToolboxDB.buffWatch.characters["Player-1-SHAMAN"][1] == 324
-    and envW.TigerioForeverToolboxDB.buffWatch.characters["Player-1-SHAMAN"][2] == 408510)
+-- Historical Chronicle + UI data strictly preserved for tigerio_stats & TigerUI import
+check("Chronicle characters preserved", envA.TigerioForeverToolboxDB.characters["Player-1-SHAMAN"] ~= nil)
+check("Chronicle telemetry preserved", envA.TigerioForeverToolboxDB.telemetry.version == 1)
+check("Historical HUD data untouched for TigerUI import", envA.TigerioForeverToolboxDB.hud.characters["Player-1-SHAMAN"].slots[1] == 403)
+check("Historical buffWatch untouched for TigerUI import", envA.TigerioForeverToolboxDB.buffWatch.characters["Player-1-SHAMAN"][1] == 324)
 
--- Warrior BuffMonitor tests
-local okAdd1, errAdd1 = tbW.addBuffWatch(6673)
-local okAdd2, errAdd2 = tbW.addBuffWatch(18499)
-check("Warrior can add Battle Shout (6673)", okAdd1 == true, errAdd1)
-check("Warrior can add Berserker Rage (18499)", okAdd2 == true, errAdd2)
-local wList = tbW.getBuffWatchList()
-check("Warrior buff watch list has 2 items", type(wList) == "table" and #wList == 2)
-check("Warrior can switch displayMode to missing", tbW.setBuffDisplayMode("missing") == true)
-check("Warrior displayMode is missing", tbW.getBuffDisplayMode() == "missing")
-check("Warrior can remove buff", tbW.removeBuffWatch(18499) == true and #tbW.getBuffWatchList() == 1)
-
--- Warrior ClassPlugins isolation
-local wPlugins = tbW.ClassPlugins.ListForCurrentClass()
-check("Warrior has exactly 1 ClassPlugin (warriorStance)", #wPlugins == 1 and wPlugins[1].id == "warriorStance")
-
--- Shell single-window navigation across ALL 13 pages
-local allPages = {"hud", "buffs", "globalui", "leveling", "profession", "dungeon", "weapon", "calendar", "maptime", "companions", "luck", "profiles", "changelog"}
+-- All 10 retained Shell pages open cleanly
+local allPages = {"leveling", "profession", "dungeon", "weapon", "calendar", "maptime", "companions", "luck", "profiles", "changelog"}
 for _, pageKey in ipairs(allPages) do
-    local opened = tbW.Shell.Open(pageKey)
-    check("Shell opens page: " .. pageKey, opened == true and tbW.Shell.IsOpen() and tbW.Shell.ActivePage() == pageKey)
+    local opened = tbA.Shell.Open(pageKey)
+    check("Shell opens retained page: " .. pageKey, opened == true and tbA.Shell.IsOpen() and tbA.Shell.ActivePage() == pageKey)
 end
-check("Warrior HUDConfig does NOT create totemStyleButtons", envW.TigerioForeverToolboxHUDSettings.totemStyleButtons == nil)
-check("UISpecialFrames contains only master Shell (and standalone popups)", (function()
-    local hasMain, hasEmbedded = false, false
-    for _, name in ipairs(envW.UISpecialFrames) do
-        if name == "TigerioForeverToolboxMainFrame" then hasMain = true end
-        if name == "TigerioForeverToolboxFrame" or name == "TigerioForeverToolboxDungeonGuide" then hasEmbedded = true end
-    end
-    return hasMain and not hasEmbedded
-end)())
-tbW.Shell.Close()
-check("Shell closes cleanly", not tbW.Shell.IsOpen())
+check("Migrated UI pages removed from Toolbox Shell", tbA.Shell.Open("hud") == false and tbA.Shell.Open("globalui") == false)
+tbA.Shell.Close()
+check("Shell closes cleanly", not tbA.Shell.IsOpen())
 
--- 3-way exclusivity tests: ActionBars & Party
-check("ActionBarMode -> customRows", tbW.DB.SetActionBarMode("customRows") == true and tbW.DB.GetActionBarMode() == "customRows")
-check("ActionBarMode -> nativeStyle", tbW.DB.SetActionBarMode("nativeStyle") == true and tbW.DB.GetActionBarMode() == "nativeStyle")
-check("ActionBarMode -> native", tbW.DB.SetActionBarMode("native") == true and tbW.DB.GetActionBarMode() == "native")
+-- Retained switches & Profile CRUD
+check("GearHints toggle works", tbA.setGearHintsEnabled(false) == true and tbA.getGearHintsEnabled() == false)
+check("MailRecipients toggle works", tbA.setMailRecipientsEnabled(false) == true and tbA.getMailRecipientsEnabled() == false)
+check("CreateProfile works", tbA.DB.CreateProfile("AltPrep") == true and tbA.DB.GetActiveProfileName() == "AltPrep")
+check("ResetProfile keeps historical UI keys intact",
+    tbA.DB.ResetProfile() == true and envA.TigerioForeverToolboxDB.hud.characters["Player-1-SHAMAN"].slots[1] == 403)
+check("SetProfile back to Default", tbA.DB.SetProfile("Default") == true)
+check("DeleteProfile removes AltPrep", tbA.DB.DeleteProfile("AltPrep") == true)
 
-check("PartyMode -> style", tbW.DB.SetPartyMode("style") == true and tbW.DB.GetPartyMode() == "style")
-check("PartyMode -> replace", tbW.DB.SetPartyMode("replace") == true and tbW.DB.GetPartyMode() == "replace" and tbW.getGroupStyleEnabled() == false)
-check("PartyMode -> native", tbW.DB.SetPartyMode("native") == true and tbW.DB.GetPartyMode() == "native")
+-- Profession reminder fired when ProfStar is NOT loaded
+check("Profession reminder fires when ProfStar absent", #ctlA.printLog >= 1)
 
--- Newly added switches: TopBuffScale, GearHints, ServiceHints, MailRecipients
-check("TopBuffScale defaults to 1.3", math.abs(tbW.getTopBuffScale() - 1.3) < 0.001)
-check("TopBuffScale set to 1.5 updates BuffFrame scale", tbW.setTopBuffScale(1.5) == true and math.abs(envW.BuffFrame:GetScale() - 1.5) < 0.001)
-check("TopBuffScale disable restores base scale 1.0", tbW.setTopBuffScaleEnabled(false) == true and math.abs(envW.BuffFrame:GetScale() - 1.0) < 0.001)
-check("GearHints toggle works", tbW.setGearHintsEnabled(false) == true and tbW.getGearHintsEnabled() == false)
-check("ServiceHints toggle works", tbW.setServiceHintsEnabled(false) == true and tbW.getServiceHintsEnabled() == false)
-check("MailRecipients toggle works", tbW.setMailRecipientsEnabled(false) == true and tbW.getMailRecipientsEnabled() == false)
+-- Legacy UI slash commands print friendly migration notice when TigerUI absent
+envA.DEFAULT_CHAT_FRAME._lastMessage = nil
+envA.SlashCmdList.TFTHUD("")
+check("/tfthud prints friendly TigerUI redirect notice", envA.DEFAULT_CHAT_FRAME._lastMessage ~= nil and envA.DEFAULT_CHAT_FRAME._lastMessage:find("TigerUI", 1, true) ~= nil)
+envA.DEFAULT_CHAT_FRAME._lastMessage = nil
+envA.SlashCmdList.TIGERIOFOREVERTOOLBOX("layout")
+check("/tft layout prints friendly TigerUI redirect notice", envA.DEFAULT_CHAT_FRAME._lastMessage ~= nil and envA.DEFAULT_CHAT_FRAME._lastMessage:find("TigerUI", 1, true) ~= nil)
 
--- Profile management
-check("CreateProfile works", tbW.DB.CreateProfile("WarriorAlt") == true and tbW.DB.GetActiveProfileName() == "WarriorAlt")
-check("SetProfile back to Default", tbW.DB.SetProfile("Default") == true and tbW.DB.GetActiveProfileName() == "Default")
-check("DeleteProfile removes WarriorAlt", tbW.DB.DeleteProfile("WarriorAlt") == true)
-
--- LayoutEdit + Combat auto-lock
-check("LayoutEdit unlocks cleanly", tbW.LayoutEdit.SetEditing(true) == true and tbW.LayoutEdit.IsEditing() == true)
-setCombatW(true)
-check("LayoutEdit auto-locks on combat start", tbW.LayoutEdit.IsEditing() == false)
-setCombatW(false)
-
--- Slash router commands
-for _, cmd in ipairs({"", "hud", "buff", "ui", "leveling", "profile", "layout", "debug", "help"}) do
-    local ok, err = pcall(envW.SlashCmdList.TIGERIOFOREVERTOOLBOX, cmd)
-    check("Slash /tft " .. cmd, ok, err)
+for _, cmd in ipairs({"", "leveling", "prof", "dungeon", "weapon", "cal", "map", "party", "luck", "profile", "log", "debug", "help"}) do
+    local ok, err = pcall(envA.SlashCmdList.TIGERIOFOREVERTOOLBOX, cmd)
+    check("Slash /tft " .. (cmd == "" and "<root>" or cmd), ok, err)
 end
 
--- === SCENARIO B: Shaman login verifies migrated buffs + Shaman ClassPlugins ===
-local tbS, envS = runScenario("Shaman", {
-    guid = "Player-1-SHAMAN",
-    classToken = "SHAMAN",
-    className = "萨满祭司",
-    charName = "旧萨满",
+-- === SCENARIO B: Coexistence with TigerUI + ProfStar ===
+local forwardedPage = nil
+local tbB, envB, ctlB = runScenario("Coexistence", {
+    guid = "Player-1-PALADIN",
+    classToken = "PALADIN",
+    className = "圣骑士",
+    charName = "光虎",
     realm = "无限服",
     level = 30,
-    knownSpells = {[324] = true, [408510] = true},
-    bookSpells = {
-        {spellID = 324,    name = "闪电之盾", subName = "等级 1", iconID = 136051, itemType = 1, isPassive = false, isOffSpec = false},
-        {spellID = 408510, name = "水之护盾", subName = "",       iconID = 132315, itemType = 1, isPassive = false, isOffSpec = false},
+    loadedAddons = {TigerUI = true, ProfStar = true},
+    tigerUIAPI = {
+        GetThemeTokens = function() return {ACCENT_GOLD = {0.95, 0.78, 0.18, 1}} end,
+        OpenConfig = function(page) forwardedPage = page end,
     },
-    seedDB = envW.TigerioForeverToolboxDB,
 })
 
-local sList = tbS.getBuffWatchList()
-check("Shaman preserves migrated buff list (324, 408510)", type(sList) == "table" and sList[1] == 324 and sList[2] == 408510)
-local sPlugins = tbS.ClassPlugins.ListForCurrentClass()
-check("Shaman has 2 ClassPlugins (shamanTotems + shamanImbue)", #sPlugins == 2)
-check("Shaman HUD enable succeeds", tbS.setHUDEnabled(true) == true)
-tbS.Shell.Open("hud")
-check("Shaman HUDConfig DOES show totemStyleButtons", envS.TigerioForeverToolboxHUDSettings.totemStyleButtons ~= nil)
+check("Profession reminder yields silently when ProfStar is loaded", #ctlB.printLog == 0)
+envB.SlashCmdList.TFTHUD("")
+check("/tfthud forwards directly to TigerUI_API.OpenConfig('hud')", forwardedPage == "hud")
+envB.SlashCmdList.TIGERIOFOREVERTOOLBOX("bars")
+check("/tft bars forwards directly to TigerUI_API.OpenConfig('actionbars')", forwardedPage == "actionbars")
+tbB.Shell.Open("leveling")
+check("Theme harmonizes ACCENT_GOLD from TigerUI_API", math.abs(tbB.Theme.ACCENT_GOLD[1] - 0.95) < 0.001)
 
-print(string.format("\n=== VERIFICATION COMPLETE: %d passed, %d failed ===", passed, failed))
+print(string.format("\n=== TOOLBOX v0.3.0 VERIFICATION COMPLETE: %d passed, %d failed ===", passed, failed))
 if failed > 0 then os.exit(1) end

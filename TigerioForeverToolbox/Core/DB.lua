@@ -1,6 +1,7 @@
--- Unified SavedVariables manager, Profile system, and idempotent v1 -> v2 migration.
--- Preserves legacy root tables (characters, telemetry, mapTime, companions, luck, mailRecipients)
--- so existing data and external tools (tools/tigerio_stats) stay 100% compatible.
+-- Unified SavedVariables manager and Profile system for TigerioForeverToolbox v0.3.0.
+-- Preserves ALL legacy root tables (characters, telemetry, mapTime, companions, luck,
+-- mailRecipients, AND historical UI keys such as hud/globalUI/buffWatch/actionBarRows)
+-- strictly intact so TigerUI can read-only import them and tools/tigerio_stats stays 100% compatible.
 local _, toolbox = ...
 local Safe = toolbox.Safe
 local Events = toolbox.Events
@@ -21,43 +22,13 @@ end
 
 local function defaultProfile()
     return {
-        globalUI = {
-            map = true,
-            chat = true,
-            group = true,
-            partyFrames = false,
-            progress = true,
-            micro = true,
-            questPlateColor = true,
-        },
-        actionBars = {
-            mode = "nativeStyle", -- "native" | "nativeStyle" | "customRows"
-            styleHide = true,
-            styleHover = true,
-            rows = 1,
-            hoverAll = false,
-        },
-        focusFrame = {
-            enabled = true,
-        },
-        bagCooldown = {
-            enabled = true,
-        },
-        topBuffScale = {
-            enabled = true,
-            scale = 1.3,
-        },
         merchant = {
             sellJunk = false,
             autoRepair = false,
         },
         leveling = {
             gearHints = true,
-            serviceHints = true,
             mailRecipients = true,
-        },
-        chatFilter = {
-            keyword = "",
         },
     }
 end
@@ -78,48 +49,6 @@ end
 local function seedProfileFromLegacy(db, guid)
     local profile = defaultProfile()
     if type(db) ~= "table" or not guid then return profile end
-
-    local g = type(db.globalUI) == "table" and type(db.globalUI.characters) == "table" and db.globalUI.characters[guid]
-    if type(g) == "table" then
-        for _, key in ipairs({"map", "chat", "group", "partyFrames", "progress", "micro", "questPlateColor"}) do
-            if type(g[key]) == "boolean" then profile.globalUI[key] = g[key] end
-        end
-    end
-
-    local abRows = type(db.actionBarRows) == "table" and type(db.actionBarRows.characters) == "table"
-        and db.actionBarRows.characters[guid]
-    local abStyle = type(db.actionBarStyle) == "table" and type(db.actionBarStyle.characters) == "table"
-        and db.actionBarStyle.characters[guid]
-    if type(abRows) == "table" then
-        if Safe.finite(abRows.rows) and abRows.rows >= 1 and abRows.rows <= 5 then
-            profile.actionBars.rows = math.floor(abRows.rows)
-        end
-        if type(abRows.hoverAll) == "boolean" then profile.actionBars.hoverAll = abRows.hoverAll end
-    end
-    if type(abStyle) == "table" then
-        if type(abStyle.hide) == "boolean" then profile.actionBars.styleHide = abStyle.hide end
-        if type(abStyle.hover) == "boolean" then profile.actionBars.styleHover = abStyle.hover end
-    end
-    if type(abRows) == "table" and abRows.enabled == true then
-        profile.actionBars.mode = "customRows"
-    elseif type(abStyle) == "table" and abStyle.enabled == false then
-        profile.actionBars.mode = "native"
-    else
-        profile.actionBars.mode = "nativeStyle"
-    end
-
-    local ff = type(db.focusFrame) == "table" and type(db.focusFrame.characters) == "table"
-        and db.focusFrame.characters[guid]
-    if type(ff) == "table" and type(ff.enabled) == "boolean" then
-        profile.focusFrame.enabled = ff.enabled
-    end
-
-    local bc = type(db.bagCooldown) == "table" and type(db.bagCooldown.characters) == "table"
-        and db.bagCooldown.characters[guid]
-    if type(bc) == "table" and type(bc.enabled) == "boolean" then
-        profile.bagCooldown.enabled = bc.enabled
-    end
-
     local m = type(db.merchant) == "table" and type(db.merchant.characters) == "table"
         and db.merchant.characters[guid]
     if type(m) == "table" then
@@ -127,27 +56,6 @@ local function seedProfileFromLegacy(db, guid)
         if type(m.autoRepair) == "boolean" then profile.merchant.autoRepair = m.autoRepair end
     end
     return profile
-end
-
-local function migrateBuffWatch(db)
-    if type(db.buffWatch) ~= "table" or db.buffWatch.version ~= 2 or type(db.buffWatch.characters) ~= "table" then
-        db.buffWatch = {version = 2, characters = {}}
-    end
-    -- Non-destructively copy any legacy shamanBuffWatch entries not yet present in buffWatch.
-    local legacy = db.shamanBuffWatch
-    if type(legacy) == "table" and type(legacy.characters) == "table" then
-        for guid, list in pairs(legacy.characters) do
-            if type(guid) == "string" and type(list) == "table" and db.buffWatch.characters[guid] == nil then
-                local copied = {
-                    displayMode = list.displayMode == "missing" and "missing" or "always",
-                }
-                for i = 1, #list do
-                    if Safe.validID(list[i]) then copied[#copied + 1] = list[i] end
-                end
-                db.buffWatch.characters[guid] = copied
-            end
-        end
-    end
 end
 
 function DB.Ensure()
@@ -164,8 +72,6 @@ function DB.Ensure()
     for name, profile in pairs(db.profiles) do
         db.profiles[name] = mergeDefaults(profile, defaultProfile())
     end
-
-    migrateBuffWatch(db)
 
     local isNewBinding = false
     if guid then
@@ -207,55 +113,21 @@ function DB.ListProfiles()
     return names
 end
 
--- Pushes the active profile values to all live modules (must be called out of combat).
+-- Pushes active Toolbox profile values to retained leveling/merchant modules.
 function DB.ApplyProfileToModules()
     if Safe.inCombat() then
         Events.RunOutOfCombat("DB.ApplyProfileToModules", DB.ApplyProfileToModules)
         return false, "战斗中已加入脱战队列"
     end
     local profile = DB.GetProfile()
-    local g = profile.globalUI
     local function trySet(fnName, ...)
         local fn = toolbox[fnName]
         if type(fn) == "function" then pcall(fn, ...) end
     end
 
-    trySet("setMapStyleEnabled", g.map == true)
-    trySet("setChatStyleEnabled", g.chat == true)
-    if g.partyFrames == true then
-        trySet("setGroupStyleEnabled", false)
-        trySet("setPartyFramesEnabled", true)
-    else
-        trySet("setPartyFramesEnabled", false)
-        trySet("setGroupStyleEnabled", g.group == true)
-    end
-    trySet("setProgressStyleEnabled", g.progress == true)
-    trySet("setMicroStyleEnabled", g.micro == true)
-    trySet("setQuestPlateColorEnabled", g.questPlateColor == true)
-
-    local ab = profile.actionBars
-    if ab.mode == "customRows" then
-        trySet("setActionBarLayoutEnabled", true)
-        trySet("setActionBarLayoutRows", ab.rows or 1)
-        trySet("setActionBarHoverAll", ab.hoverAll == true)
-    elseif ab.mode == "nativeStyle" then
-        trySet("setActionBarLayoutEnabled", false)
-        trySet("setActionBarOption", "enabled", true)
-        trySet("setActionBarOption", "hide", ab.styleHide ~= false)
-        trySet("setActionBarOption", "hover", ab.styleHover ~= false)
-    else
-        trySet("setActionBarLayoutEnabled", false)
-        trySet("setActionBarOption", "enabled", false)
-    end
-
-    trySet("setFocusFrameEnabled", profile.focusFrame.enabled ~= false)
-    trySet("setBagCooldownEnabled", profile.bagCooldown.enabled ~= false)
     trySet("setMerchantOption", "sellJunk", profile.merchant.sellJunk == true)
     trySet("setMerchantOption", "autoRepair", profile.merchant.autoRepair == true)
-    trySet("setTopBuffScaleEnabled", profile.topBuffScale.enabled ~= false)
-    trySet("setTopBuffScale", profile.topBuffScale.scale or 1.3)
     trySet("setGearHintsEnabled", profile.leveling.gearHints ~= false)
-    trySet("setServiceHintsEnabled", profile.leveling.serviceHints ~= false)
     trySet("setMailRecipientsEnabled", profile.leveling.mailRecipients ~= false)
 
     Events.Emit("PROFILE_CHANGED", DB.GetActiveProfileName())
@@ -315,7 +187,13 @@ function DB.ResetProfile()
     if Safe.inCombat() then return false, "战斗中无法重置方案" end
     local db = DB.Ensure()
     local name = DB.GetActiveProfileName()
-    db.profiles[name] = defaultProfile()
+    -- Reset only Toolbox's retained keys so historical UI keys remain untouched for TigerUI import.
+    local profile = db.profiles[name]
+    if type(profile) ~= "table" then profile = {} end
+    local fresh = defaultProfile()
+    profile.merchant = fresh.merchant
+    profile.leveling = fresh.leveling
+    db.profiles[name] = profile
     return DB.ApplyProfileToModules()
 end
 
@@ -332,84 +210,6 @@ function DB.GetOption(section, key, fallback)
         return profile[section][key]
     end
     return fallback
-end
-
--- Unified 3-way controllers so UI never exposes conflicting toggles.
-function DB.GetActionBarMode()
-    if type(toolbox.getActionBarLayoutEnabled) == "function" and Safe.call(toolbox.getActionBarLayoutEnabled) == true then
-        return "customRows"
-    end
-    if type(toolbox.getActionBarOptions) == "function" then
-        local opts = Safe.call(toolbox.getActionBarOptions)
-        if Safe.tableOK(opts) and Safe.field(opts, "enabled") == true then
-            return "nativeStyle"
-        end
-    end
-    return "native"
-end
-
-function DB.SetActionBarMode(mode)
-    if Safe.inCombat() then return false, "战斗中无法调整动作条" end
-    if mode ~= "native" and mode ~= "nativeStyle" and mode ~= "customRows" then return false, "模式无效" end
-    local profile = DB.GetProfile()
-    local ok, reason = true, nil
-    if mode == "customRows" then
-        if type(toolbox.setActionBarLayoutEnabled) == "function" then
-            ok, reason = toolbox.setActionBarLayoutEnabled(true)
-        end
-    elseif mode == "nativeStyle" then
-        if type(toolbox.setActionBarLayoutEnabled) == "function" then
-            pcall(toolbox.setActionBarLayoutEnabled, false)
-        end
-        if type(toolbox.setActionBarOption) == "function" then
-            ok, reason = toolbox.setActionBarOption("enabled", true)
-        end
-    else
-        if type(toolbox.setActionBarLayoutEnabled) == "function" then
-            pcall(toolbox.setActionBarLayoutEnabled, false)
-        end
-        if type(toolbox.setActionBarOption) == "function" then
-            ok, reason = toolbox.setActionBarOption("enabled", false)
-        end
-    end
-    if ok then
-        profile.actionBars.mode = mode
-        Events.Emit("SETTINGS_CHANGED", "actionBars")
-    end
-    return ok, reason
-end
-
-function DB.GetPartyMode()
-    if type(toolbox.getPartyFramesEnabled) == "function" and Safe.call(toolbox.getPartyFramesEnabled) == true then
-        return "replace"
-    end
-    if type(toolbox.getGroupStyleEnabled) == "function" and Safe.call(toolbox.getGroupStyleEnabled) == true then
-        return "style"
-    end
-    return "native"
-end
-
-function DB.SetPartyMode(mode)
-    if Safe.inCombat() then return false, "战斗中无法调整小队设置" end
-    if mode ~= "native" and mode ~= "style" and mode ~= "replace" then return false, "模式无效" end
-    local profile = DB.GetProfile()
-    local ok, reason = true, nil
-    if mode == "replace" then
-        if type(toolbox.setGroupStyleEnabled) == "function" then pcall(toolbox.setGroupStyleEnabled, false) end
-        if type(toolbox.setPartyFramesEnabled) == "function" then ok, reason = toolbox.setPartyFramesEnabled(true) end
-    elseif mode == "style" then
-        if type(toolbox.setPartyFramesEnabled) == "function" then pcall(toolbox.setPartyFramesEnabled, false) end
-        if type(toolbox.setGroupStyleEnabled) == "function" then ok, reason = toolbox.setGroupStyleEnabled(true) end
-    else
-        if type(toolbox.setPartyFramesEnabled) == "function" then pcall(toolbox.setPartyFramesEnabled, false) end
-        if type(toolbox.setGroupStyleEnabled) == "function" then ok, reason = toolbox.setGroupStyleEnabled(false) end
-    end
-    if ok then
-        profile.globalUI.partyFrames = (mode == "replace")
-        profile.globalUI.group = (mode == "style")
-        Events.Emit("SETTINGS_CHANGED", "party")
-    end
-    return ok, reason
 end
 
 local pendingNewAltSync = false

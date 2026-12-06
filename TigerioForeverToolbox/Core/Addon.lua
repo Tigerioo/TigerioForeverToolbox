@@ -10,7 +10,7 @@ local modules = {}
 local order = {}
 
 function Addon.GetVersion()
-    return Safe.getVersion(addonName) or "0.2.0"
+    return Safe.getVersion(addonName) or "0.3.0"
 end
 
 function Addon.RegisterModule(id, spec)

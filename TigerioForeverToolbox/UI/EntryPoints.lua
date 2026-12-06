@@ -4,12 +4,24 @@ local _, toolbox = ...
 local Safe = toolbox.Safe
 local Events = toolbox.Events
 local Shell = toolbox.Shell
-local LayoutEdit = toolbox.LayoutEdit
 local Theme = toolbox.Theme
 
 local ICON = Theme.ICON_PATH
 
--- 1. Minimap permanent lightweight button (left-click toggles Shell, right-click toggles Layout Edit Mode).
+local function redirectToTigerUI(targetPage, featureLabel)
+    local api = _G.TigerUI_API
+    if type(api) == "table" and type(api.OpenConfig) == "function" then
+        pcall(api.OpenConfig, targetPage)
+        return true
+    end
+    if DEFAULT_CHAT_FRAME then
+        DEFAULT_CHAT_FRAME:AddMessage("|cffffd100[Tigerio 工具箱]|r 「" .. (featureLabel or "界面与战斗 HUD")
+            .. "」已迁入独立旗舰 UI 插件 |cff4dd0e1TigerUI|r，请安装启用后使用 |cff4dd0e1/tui|r（支持一键只读导入原工具箱配置）。")
+    end
+    return false
+end
+
+-- 1. Minimap permanent lightweight button (left-click toggles Shell, right-click jumps to TigerUI or Leveling).
 do
     local button, attachedMap, pending
     local function setupMinimap()
@@ -34,15 +46,22 @@ do
                 border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
                 f:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
                 f:SetScript("OnClick", function(_, mouse)
-                    if mouse == "RightButton" then LayoutEdit.Toggle()
-                    else Shell.Toggle() end
+                    if mouse == "RightButton" then
+                        if type(_G.TigerUI_API) == "table" and type(_G.TigerUI_API.OpenConfig) == "function" then
+                            pcall(_G.TigerUI_API.OpenConfig)
+                        else
+                            Shell.Open("leveling")
+                        end
+                    else
+                        Shell.Toggle()
+                    end
                 end)
                 f:SetScript("OnEnter", function(self)
                     if GameTooltip then
                         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
                         GameTooltip:SetText("Tigerio 无限工具箱")
-                        GameTooltip:AddLine("左键：打开 / 关闭主面板", 0.85, 0.82, 0.72)
-                        GameTooltip:AddLine("右键：进入 / 退出布局编辑模式", 0.85, 0.82, 0.72)
+                        GameTooltip:AddLine("左键：打开 / 关闭练级与编年史面板", 0.85, 0.82, 0.72)
+                        GameTooltip:AddLine("右键：打开 TigerUI 界面配置 / 练级辅助", 0.85, 0.82, 0.72)
                         GameTooltip:Show()
                     end
                 end)
@@ -199,21 +218,18 @@ do
     end)
 end
 
--- 3. Unified /tft command router (replaces fragmented command dispatch while preserving all subcommands).
+-- 3. Unified /tft command router with friendly migration redirects to TigerUI (/tui).
 local function printHelp()
     if not DEFAULT_CHAT_FRAME then return end
-    DEFAULT_CHAT_FRAME:AddMessage("|cffffd100[Tigerio 无限工具箱]|r 常用命令：")
-    DEFAULT_CHAT_FRAME:AddMessage("  /tft — 打开或关闭主面板")
-    DEFAULT_CHAT_FRAME:AddMessage("  /tft hud | buff | ui | leveling | profile — 直达对应设置页")
-    DEFAULT_CHAT_FRAME:AddMessage("  /tft layout — 一键解锁 / 锁定全部框体布局")
-    DEFAULT_CHAT_FRAME:AddMessage("  /tft chat | cal | map | party | dungeon | weapon | luck | log — 打开对应工具页")
-    DEFAULT_CHAT_FRAME:AddMessage("  /tft move | resetmove — 通用窗口拖拽 / 重置窗口位置")
+    DEFAULT_CHAT_FRAME:AddMessage("|cffffd100[Tigerio 无限工具箱 v0.3.0]|r 常用命令：")
+    DEFAULT_CHAT_FRAME:AddMessage("  /tft — 打开或关闭练级与冒险编年史面板")
+    DEFAULT_CHAT_FRAME:AddMessage("  /tft leveling | prof | dungeon | weapon — 练级与准备工具")
+    DEFAULT_CHAT_FRAME:AddMessage("  /tft cal | map | party | luck — 升级日历 / 地图时长 / 同行记录 / 奇珍图鉴")
+    DEFAULT_CHAT_FRAME:AddMessage("  /tft profile | log | debug — 配置方案 / 更新日志 / 诊断")
+    DEFAULT_CHAT_FRAME:AddMessage("  提示：战斗 HUD、小地图、动作条与姓名板已迁入 |cff4dd0e1TigerUI (/tui)|r")
 end
 
 local PAGE_ALIASES = {
-    hud = "hud",
-    buff = "buffs", buffs = "buffs",
-    ui = "globalui", global = "globalui", bars = "globalui",
     leveling = "leveling", qol = "leveling",
     prof = "profession", profession = "profession",
     dungeon = "dungeon",
@@ -226,26 +242,31 @@ local PAGE_ALIASES = {
     log = "changelog", changelog = "changelog",
 }
 
+local MIGRATED_COMMANDS = {
+    hud       = {"hud", "战斗 HUD"},
+    buff      = {"buffs", "全职业增益监控"},
+    buffs     = {"buffs", "全职业增益监控"},
+    ui        = {"mapchat", "全局界面美化"},
+    global    = {"mapchat", "全局界面美化"},
+    bars      = {"actionbars", "动作条与微菜单"},
+    chat      = {"mapchat", "悬浮聊天过滤"},
+    layout    = {"theme", "统一布局编辑 (/tui layout)"},
+    move      = {"theme", "通用窗口拖拽 (/tui move)"},
+    resetmove = {"theme", "重置窗口位置 (/tui resetmove)"},
+}
+
 function toolbox.handleSlashCommand(msg)
     local cmd = (type(msg) == "string" and msg or ""):lower():match("^%s*(%S*)")
     if cmd == "" then Shell.Toggle(); return end
     if cmd == "help" or cmd == "?" then printHelp(); return end
-    if cmd == "layout" then LayoutEdit.Toggle(); return end
-    if cmd == "move" then
-        if type(toolbox.toggleFrameMove) == "function" then toolbox.toggleFrameMove() end
-        return
-    end
-    if cmd == "resetmove" then
-        if type(toolbox.resetFrameMoves) == "function" then toolbox.resetFrameMoves() end
-        return
-    end
-    if cmd == "chat" then
-        if type(toolbox.toggleChatFilter) == "function" then toolbox.toggleChatFilter() end
-        return
-    end
     if cmd == "debug" then
         if type(toolbox.runDiagnostics) == "function" then toolbox.runDiagnostics(msg)
         elseif DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("[Tigerio 工具箱] 诊断模块未加载。") end
+        return
+    end
+    local migrated = MIGRATED_COMMANDS[cmd]
+    if migrated then
+        redirectToTigerUI(migrated[1], migrated[2])
         return
     end
     local pageKey = PAGE_ALIASES[cmd]
@@ -255,3 +276,9 @@ end
 
 SLASH_TIGERIOFOREVERTOOLBOX1 = "/tft"
 SlashCmdList.TIGERIOFOREVERTOOLBOX = toolbox.handleSlashCommand
+
+SLASH_TFTHUD1 = "/tfthud"
+SlashCmdList.TFTHUD = function() redirectToTigerUI("hud", "战斗 HUD") end
+
+SLASH_TFTUI1 = "/tftui"
+SlashCmdList.TFTUI = function() redirectToTigerUI("mapchat", "界面与动作条设置") end
