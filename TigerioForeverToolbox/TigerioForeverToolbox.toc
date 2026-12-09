@@ -1,10 +1,10 @@
 ## Interface: 16001
 ## Title: Tigerio's Forever Toolbox
-## Notes: 面向《魔兽世界：无限》的练级与冒险准备工具箱：背包装备升级提示、专业进度、副本任务、武器大师、商人自动化、邮箱快捷收件人与冒险编年史（界面与战斗 HUD 模块已迁入 TigerUI）。
+## Notes: 面向《魔兽世界：无限》的极简升级随行助手：帐篷与经验续航监控、背包装备升级一键换装、升级备战总览与待办、5人副本任务、武器大师、商人自动化与邮箱快捷收件人。
 ## Author: 陌上猛虎
-## Version: 0.3.0
+## Version: 1.0.0
 ## SavedVariables: TigerioForeverToolboxDB
-## OptionalDeps: TigerUI, ProfStar, ForeverTale, AdventureJournal, QuestieDB, Questie, BaiYunFeiQuestieCN
+## OptionalDeps: TigerUI, QuestieDB, Questie, BaiYunFeiQuestieCN
 
 # 1. Core Foundation
 Core\Safe.lua
@@ -12,44 +12,31 @@ Core\Events.lua
 Core\DB.lua
 Core\Addon.lua
 
-# 2. Unified UI Shell & Widgets
+# 2. Compact 680x480 Shell & Shared Theme/Widgets
 UI\Theme.lua
 UI\Widgets.lua
 UI\Shell.lua
-UI\SchemaForm.lua
 
-# 3. Chronicle & Telemetry Modules (100% compatible with tools/tigerio_stats)
-Modules\Chronicle\PlayedTime.lua
-Modules\Chronicle\Calendar.lua
-Modules\Chronicle\MapTime.lua
-Modules\Chronicle\MapTimeUI.lua
-Modules\Chronicle\Telemetry.lua
-Modules\Chronicle\CompanionCore.lua
-Modules\Chronicle\CompanionUI.lua
-Modules\Chronicle\LuckCatalog.lua
-Modules\Chronicle\LuckCore.lua
-Modules\Chronicle\LuckUI.lua
+# 3. Leveling Companion Modules
+Modules\GearHints.lua
+Modules\GearPopup.lua
+Modules\TentMonitor.lua
+Modules\TentMonitorUI.lua
+Modules\LevelingPrep.lua
+Modules\MerchantAutomation.lua
+Modules\MailRecipientsData.lua
+Modules\MailRecipientsUI.lua
+Modules\DungeonGuideData.lua
+Modules\QuestieDungeonSource.lua
+Modules\DungeonGuide.lua
+Modules\WeaponMastersData.lua
+Modules\WeaponMasters.lua
 
-# 4. Leveling & Adventure Prep Modules
-Modules\Leveling\MailRecipientsData.lua
-Modules\Leveling\MailRecipientsUI.lua
-Modules\Leveling\ProfessionProgress.lua
-Modules\Leveling\ProfessionProgressUI.lua
-Modules\Leveling\GearHints.lua
-Modules\Leveling\GearPopup.lua
-Modules\Leveling\DungeonGuideData.lua
-Modules\Leveling\QuestieDungeonSource.lua
-Modules\Leveling\DungeonGuide.lua
-Modules\Leveling\WeaponMastersData.lua
-Modules\Leveling\WeaponMasters.lua
-Modules\Leveling\MerchantAutomation.lua
-
-# 5. Settings Pages & Unified Entry Points
-UI\Pages\LevelingPage.lua
-UI\Pages\ProfilesPage.lua
+# 4. Overview Dashboard & Entry Points
+UI\OverviewPage.lua
 UI\EntryPoints.lua
 
-# 6. Meta & Diagnostics
+# 5. Meta & Diagnostics
 Meta\ChangeLogData.lua
 Meta\ChangeLogUI.lua
 Meta\Diagnostics.lua

@@ -1,4 +1,8 @@
+-- Lightweight standalone changelog popup triggered from Shell top-right version badge or `/tft log`.
 local _, toolbox = ...
+local Theme = toolbox.Theme
+local Widgets = toolbox.Widgets
+
 local window
 
 local function safeText(value)
@@ -26,25 +30,38 @@ local function render()
 end
 
 local function createWindow()
-    local f = toolbox.createNativeWindow("TigerioForeverToolboxChangelog", "Tigerio 的无限升级工具箱", 800, 540, "changelog")
-    local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    title:SetPoint("TOPLEFT", 70, -42)
-    title:SetText("更新日志")
-    toolbox.nativeDivider(f, 22, 76, 755)
-    toolbox.nativeSection(f, 18, 87, 764, 417)
+    local f = CreateFrame("Frame", "TigerioForeverToolboxChangelog", UIParent, "PortraitFrameTemplate")
+    f:Hide()
+    f:SetSize(560, 420)
+    f:SetPoint("CENTER")
+    f:SetMovable(true)
+    f:SetClampedToScreen(true)
+    f:SetFrameStrata("DIALOG")
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:SetTitle("Tigerio 练级工具箱 · 更新日志")
+    if f.Bg then f.Bg:SetColorTexture(unpack(Theme.BG_MAIN)) end
+    if type(f.SetPortraitTextureRaw) == "function" then f:SetPortraitTextureRaw(Theme.ICON_PATH) end
+
+    Widgets.Section(f, 14, 62, 532, 344)
     local scroll = CreateFrame("ScrollFrame", "TigerioForeverToolboxChangelogScroll", f, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", 34, -101)
-    scroll:SetSize(716, 384)
+    scroll:SetPoint("TOPLEFT", 26, -74)
+    scroll:SetSize(486, 320)
     local content = CreateFrame("Frame", nil, scroll)
-    content:SetSize(708, 1)
+    content:SetSize(478, 1)
     scroll:SetScrollChild(content)
-    local text = content:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    local text = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     text:SetPoint("TOPLEFT")
-    text:SetWidth(700)
+    text:SetWidth(472)
     text:SetJustifyH("LEFT")
     text:SetJustifyV("TOP")
     f.text, f.content, f.scroll = text, content, scroll
-    f:Hide()
+
+    if type(UISpecialFrames) == "table" then
+        UISpecialFrames[#UISpecialFrames + 1] = "TigerioForeverToolboxChangelog"
+    end
     return f
 end
 
@@ -52,5 +69,6 @@ function toolbox.toggleChangelog()
     if not window then window = createWindow() end
     if window:IsShown() then window:Hide(); return end
     window:Show()
+    window:Raise()
     render()
 end

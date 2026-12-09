@@ -1,4 +1,4 @@
--- Lightweight module registry and metadata container.
+-- Lightweight module registry and version metadata container.
 local addonName, toolbox = ...
 local Safe = toolbox.Safe
 
@@ -10,7 +10,7 @@ local modules = {}
 local order = {}
 
 function Addon.GetVersion()
-    return Safe.getVersion(addonName) or "0.3.0"
+    return Safe.getVersion(addonName) or "1.0.0"
 end
 
 function Addon.RegisterModule(id, spec)

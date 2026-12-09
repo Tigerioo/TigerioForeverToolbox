@@ -14,23 +14,12 @@ local weaponSlots = {
     INVTYPE_THROWN = 18, INVTYPE_SHIELD = 17, INVTYPE_HOLDABLE = 17,
 }
 local driver = CreateFrame("Frame")
-local loggedIn, pending = false, nil
+local loggedIn, pending, lastCount = false, nil, 0
 
-local function inCombat()
-    return type(InCombatLockdown) == "function" and InCombatLockdown()
-end
-
-local function readable(value)
-    if type(issecretvalue) ~= "function" then return true end
-    local ok, secret = pcall(issecretvalue, value)
-    return ok and not secret
-end
-
-local function call(fn, ...)
-    if type(fn) ~= "function" then return nil end
-    local ok, value = pcall(fn, ...)
-    if ok and readable(value) then return value end
-end
+local Safe = toolbox.Safe
+local inCombat = Safe.inCombat
+local readable = Safe.readable
+local call = Safe.call
 
 local function itemData(link)
     if type(C_Item.GetItemInfo) ~= "function" then return nil end
@@ -141,7 +130,9 @@ local function scan()
         if a.bag ~= b.bag then return a.bag < b.bag end
         return a.bagSlot < b.bagSlot
     end)
+    lastCount = #candidates
     if type(toolbox.updateGearCandidates) == "function" then toolbox.updateGearCandidates(candidates) end
+    if toolbox.Events then toolbox.Events.Emit("LEVELING_PREP_CHANGED") end
 end
 
 local function schedule()
@@ -170,15 +161,20 @@ end)
 -- Allows the candidate window to request fresh data when it is opened.
 toolbox.refreshGearCandidates = schedule
 
+function toolbox.getGearCandidateCount()
+    return lastCount
+end
+
 function toolbox.getGearHintsEnabled()
     return isEnabled()
 end
 
 function toolbox.setGearHintsEnabled(value)
     if type(value) ~= "boolean" then return false, "设置无效" end
-    if toolbox.DB then toolbox.DB.RecordOption("leveling", "gearHints", value) end
+    if toolbox.DB then toolbox.DB.Set("leveling", "gearHints", value) end
     if not value then
         pending = nil
+        lastCount = 0
         if type(toolbox.updateGearCandidates) == "function" then toolbox.updateGearCandidates({}) end
     else
         schedule()

@@ -1,7 +1,7 @@
--- Unified SavedVariables manager and Profile system for TigerioForeverToolbox v0.3.0.
--- Preserves ALL legacy root tables (characters, telemetry, mapTime, companions, luck,
--- mailRecipients, AND historical UI keys such as hud/globalUI/buffWatch/actionBarRows)
--- strictly intact so TigerUI can read-only import them and tools/tigerio_stats stays 100% compatible.
+-- Simplified account-wide SavedVariables configuration manager (v1.0.0 / schemaVersion 3).
+-- Strictly preserves all historical root tables (characters, telemetry, mapTime, companions,
+-- luck, hud, buffWatch, globalUI, profiles, professionProgress, merchant) strictly read-only
+-- so TigerUI import and external tools (tools/tigerio_stats) stay 100% intact.
 local _, toolbox = ...
 local Safe = toolbox.Safe
 local Events = toolbox.Events
@@ -9,9 +9,16 @@ local Events = toolbox.Events
 local DB = {}
 toolbox.DB = DB
 
-local SCHEMA_VERSION = 2
-local DEFAULT_PROFILE = "Default"
+local SCHEMA_VERSION = 3
 local initialized = false
+
+local SECTION_ALIASES = {
+    tentMonitor = "tent",
+}
+
+local function normalizeSection(section)
+    return SECTION_ALIASES[section] or section
+end
 
 local function copyTable(src)
     if type(src) ~= "table" then return src end
@@ -20,15 +27,31 @@ local function copyTable(src)
     return out
 end
 
-local function defaultProfile()
+local function defaultConfig()
     return {
-        merchant = {
-            sellJunk = false,
-            autoRepair = false,
+        tent = {
+            enabled = true,
+            tentCapPct = 20,         -- 20 (资深探险帐篷) | 5 (制皮营地帐篷)
+            remindThreshold = 0,     -- 0 (耗尽 <0.5%) | 5 | 10 | "cap"
+            displayMode = "remind",  -- "remind" | "always"
+            watchSleepBag = false,   -- 可选：舒适睡袋 (+3% 经验)
+            watchFoodBuff = false,   -- 可选：进食充分 (+5% 杀怪经验)
+            chatAlert = true,
+            soundAlert = true,
+            hideInCombat = true,
+            x = nil,
+            y = nil,
         },
         leveling = {
             gearHints = true,
+            levelUpSummary = true,
+            lowDurabilityPct = 30,   -- 0 表示关闭
+            lowBagSlots = 4,         -- 0 表示关闭
             mailRecipients = true,
+        },
+        merchant = {
+            sellJunk = false,
+            autoRepair = false,
         },
     }
 end
@@ -46,16 +69,39 @@ local function mergeDefaults(target, defaults)
     return target
 end
 
-local function seedProfileFromLegacy(db, guid)
-    local profile = defaultProfile()
-    if type(db) ~= "table" or not guid then return profile end
-    local m = type(db.merchant) == "table" and type(db.merchant.characters) == "table"
-        and db.merchant.characters[guid]
-    if type(m) == "table" then
-        if type(m.sellJunk) == "boolean" then profile.merchant.sellJunk = m.sellJunk end
-        if type(m.autoRepair) == "boolean" then profile.merchant.autoRepair = m.autoRepair end
+-- One-time read-only migration from v2 profiles or v1 per-char merchant records into v3 db.config.
+local function seedFromPrevious(db, guid)
+    local cfg = defaultConfig()
+    if type(db) ~= "table" then return cfg end
+
+    -- 1. Try v2 active profile first (read-only copy)
+    local profileName = (type(db.profileKeys) == "table" and guid and db.profileKeys[guid]) or "Default"
+    local prof = type(db.profiles) == "table" and (db.profiles[profileName] or db.profiles.Default)
+    if type(prof) == "table" then
+        if type(prof.merchant) == "table" then
+            if type(prof.merchant.sellJunk) == "boolean" then cfg.merchant.sellJunk = prof.merchant.sellJunk end
+            if type(prof.merchant.autoRepair) == "boolean" then cfg.merchant.autoRepair = prof.merchant.autoRepair end
+        end
+        if type(prof.leveling) == "table" then
+            if type(prof.leveling.gearHints) == "boolean" then cfg.leveling.gearHints = prof.leveling.gearHints end
+            if type(prof.leveling.mailRecipients) == "boolean" then cfg.leveling.mailRecipients = prof.leveling.mailRecipients end
+        end
+        if type(prof.tentMonitor) == "table" then
+            for k, v in pairs(prof.tentMonitor) do
+                if cfg.tent[k] ~= nil or k == "x" or k == "y" then cfg.tent[k] = v end
+            end
+        end
+        return cfg
     end
-    return profile
+
+    -- 2. Fallback to v1 per-character merchant table (read-only copy)
+    local legacyM = guid and type(db.merchant) == "table" and type(db.merchant.characters) == "table"
+        and db.merchant.characters[guid]
+    if type(legacyM) == "table" then
+        if type(legacyM.sellJunk) == "boolean" then cfg.merchant.sellJunk = legacyM.sellJunk end
+        if type(legacyM.autoRepair) == "boolean" then cfg.merchant.autoRepair = legacyM.autoRepair end
+    end
+    return cfg
 end
 
 function DB.Ensure()
@@ -63,165 +109,55 @@ function DB.Ensure()
     local db = TigerioForeverToolboxDB
     local guid = Safe.playerGUID()
 
-    if type(db.profiles) ~= "table" then db.profiles = {} end
-    if type(db.profileKeys) ~= "table" then db.profileKeys = {} end
-
-    if not db.profiles[DEFAULT_PROFILE] then
-        db.profiles[DEFAULT_PROFILE] = seedProfileFromLegacy(db, guid)
-    end
-    for name, profile in pairs(db.profiles) do
-        db.profiles[name] = mergeDefaults(profile, defaultProfile())
-    end
-
-    local isNewBinding = false
-    if guid then
-        local chosen = db.profileKeys[guid]
-        if type(chosen) ~= "string" or not db.profiles[chosen] then
-            db.profileKeys[guid] = DEFAULT_PROFILE
-            isNewBinding = (db.schemaVersion == SCHEMA_VERSION)
-        end
+    if type(db.config) ~= "table" then
+        db.config = seedFromPrevious(db, guid)
+    else
+        db.config = mergeDefaults(db.config, defaultConfig())
     end
     db.schemaVersion = SCHEMA_VERSION
     initialized = true
-    return db, isNewBinding
+    return db
 end
 
-function DB.GetActiveProfileName()
+function DB.GetConfig()
     local db = DB.Ensure()
-    local guid = Safe.playerGUID()
-    local name = guid and db.profileKeys[guid]
-    if type(name) == "string" and db.profiles[name] then return name end
-    return DEFAULT_PROFILE
+    return db.config
 end
 
-function DB.GetProfile(name)
-    local db = DB.Ensure()
-    local target = name or DB.GetActiveProfileName()
-    if type(db.profiles[target]) ~= "table" then target = DEFAULT_PROFILE end
-    return db.profiles[target], target
-end
-
-function DB.ListProfiles()
-    local db = DB.Ensure()
-    local names = {}
-    for name in pairs(db.profiles) do names[#names + 1] = name end
-    table.sort(names, function(a, b)
-        if a == DEFAULT_PROFILE then return true end
-        if b == DEFAULT_PROFILE then return false end
-        return a < b
-    end)
-    return names
-end
-
--- Pushes active Toolbox profile values to retained leveling/merchant modules.
-function DB.ApplyProfileToModules()
-    if Safe.inCombat() then
-        Events.RunOutOfCombat("DB.ApplyProfileToModules", DB.ApplyProfileToModules)
-        return false, "战斗中已加入脱战队列"
-    end
-    local profile = DB.GetProfile()
-    local function trySet(fnName, ...)
-        local fn = toolbox[fnName]
-        if type(fn) == "function" then pcall(fn, ...) end
-    end
-
-    trySet("setMerchantOption", "sellJunk", profile.merchant.sellJunk == true)
-    trySet("setMerchantOption", "autoRepair", profile.merchant.autoRepair == true)
-    trySet("setGearHintsEnabled", profile.leveling.gearHints ~= false)
-    trySet("setMailRecipientsEnabled", profile.leveling.mailRecipients ~= false)
-
-    Events.Emit("PROFILE_CHANGED", DB.GetActiveProfileName())
-    return true
-end
-
-function DB.SetProfile(name)
-    if Safe.inCombat() then return false, "战斗中无法切换方案" end
-    if type(name) ~= "string" or name == "" then return false, "方案名称无效" end
-    local db = DB.Ensure()
-    if type(db.profiles[name]) ~= "table" then return false, "未找到该配置方案" end
-    local guid = Safe.playerGUID()
-    if not guid then return false, "角色数据暂不可用" end
-    db.profileKeys[guid] = name
-    return DB.ApplyProfileToModules()
-end
-
-function DB.CreateProfile(name, sourceName)
-    if Safe.inCombat() then return false, "战斗中无法新建方案" end
-    if type(name) ~= "string" then return false, "请输入方案名称" end
-    name = name:match("^%s*(.-)%s*$")
-    if name == "" or #name > 32 then return false, "方案名称长度需为 1-32 个字符" end
-    local db = DB.Ensure()
-    if db.profiles[name] then return false, "方案已存在" end
-    local source = sourceName and db.profiles[sourceName] or DB.GetProfile()
-    db.profiles[name] = mergeDefaults(copyTable(source), defaultProfile())
-    local guid = Safe.playerGUID()
-    if guid then db.profileKeys[guid] = name end
-    return DB.ApplyProfileToModules()
-end
-
-function DB.CopyProfile(sourceName)
-    if Safe.inCombat() then return false, "战斗中无法复制方案" end
-    local db = DB.Ensure()
-    if type(sourceName) ~= "string" or not db.profiles[sourceName] then return false, "源方案不存在" end
-    local currentName = DB.GetActiveProfileName()
-    if sourceName == currentName then return false, "不能复制当前方案到自身" end
-    db.profiles[currentName] = mergeDefaults(copyTable(db.profiles[sourceName]), defaultProfile())
-    return DB.ApplyProfileToModules()
-end
-
-function DB.DeleteProfile(name)
-    if Safe.inCombat() then return false, "战斗中无法删除方案" end
-    if name == DEFAULT_PROFILE then return false, "默认方案不可删除" end
-    local db = DB.Ensure()
-    if not db.profiles[name] then return false, "方案不存在" end
-    if name == DB.GetActiveProfileName() then return false, "请先切换到其他方案再删除" end
-    db.profiles[name] = nil
-    for guid, bound in pairs(db.profileKeys) do
-        if bound == name then db.profileKeys[guid] = DEFAULT_PROFILE end
-    end
-    Events.Emit("PROFILE_CHANGED", DB.GetActiveProfileName())
-    return true
-end
-
-function DB.ResetProfile()
-    if Safe.inCombat() then return false, "战斗中无法重置方案" end
-    local db = DB.Ensure()
-    local name = DB.GetActiveProfileName()
-    -- Reset only Toolbox's retained keys so historical UI keys remain untouched for TigerUI import.
-    local profile = db.profiles[name]
-    if type(profile) ~= "table" then profile = {} end
-    local fresh = defaultProfile()
-    profile.merchant = fresh.merchant
-    profile.leveling = fresh.leveling
-    db.profiles[name] = profile
-    return DB.ApplyProfileToModules()
-end
-
-function DB.RecordOption(section, key, value)
-    if not initialized then return end
-    local profile = DB.GetProfile()
-    if type(profile[section]) ~= "table" then profile[section] = {} end
-    profile[section][key] = value
-end
-
-function DB.GetOption(section, key, fallback)
-    local profile = DB.GetProfile()
-    if type(profile[section]) == "table" and profile[section][key] ~= nil then
-        return profile[section][key]
+function DB.Get(section, key, fallback)
+    local cfg = DB.GetConfig()
+    local sec = normalizeSection(section)
+    if type(cfg[sec]) == "table" and cfg[sec][key] ~= nil then
+        return cfg[sec][key]
     end
     return fallback
 end
 
-local pendingNewAltSync = false
+function DB.Set(section, key, value)
+    local cfg = DB.GetConfig()
+    local sec = normalizeSection(section)
+    if type(cfg[sec]) ~= "table" then cfg[sec] = {} end
+    cfg[sec][key] = value
+    Events.Emit("CONFIG_CHANGED", sec, key, value)
+    return true
+end
+
+function DB.Reset()
+    if Safe.inCombat() then return false, "战斗中无法重置设置" end
+    local db = DB.Ensure()
+    db.config = defaultConfig()
+    if type(toolbox.refreshTentMonitor) == "function" then pcall(toolbox.refreshTentMonitor) end
+    if type(toolbox.refreshLevelingPrep) == "function" then pcall(toolbox.refreshLevelingPrep) end
+    if type(toolbox.setGearHintsEnabled) == "function" then pcall(toolbox.setGearHintsEnabled, true) end
+    if type(toolbox.setMailRecipientsEnabled) == "function" then pcall(toolbox.setMailRecipientsEnabled, true) end
+    Events.Emit("CONFIG_CHANGED", "reset")
+    return true, "已恢复全部练级工具默认设置"
+end
+
+-- Backwards-compatible aliases
+DB.GetOption = DB.Get
+DB.RecordOption = DB.Set
 
 Events.RegisterEvent("CoreDB", "PLAYER_LOGIN", function()
-    local _, isNewBinding = DB.Ensure()
-    if isNewBinding then pendingNewAltSync = true end
-end)
-
-Events.RegisterEvent("CoreDB", "PLAYER_ENTERING_WORLD", function()
-    if pendingNewAltSync then
-        pendingNewAltSync = false
-        DB.ApplyProfileToModules()
-    end
+    DB.Ensure()
 end)

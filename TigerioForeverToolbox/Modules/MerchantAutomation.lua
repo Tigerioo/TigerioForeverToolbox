@@ -1,20 +1,14 @@
--- Optional merchant conveniences. Only the current character's settings are stored.
+-- Optional merchant conveniences (auto-sell grey junk & auto-repair using personal gold).
 local _, toolbox = ...
+local Safe = toolbox.Safe
+local DB = toolbox.DB
+local Events = toolbox.Events
+
 local driver = CreateFrame("Frame")
-local character, merchantOpen, generation = nil, false, 0
+local merchantOpen, generation = false, 0
 
-local function readable(value)
-    if type(issecretvalue) ~= "function" then return true end
-    local ok, secret = pcall(issecretvalue, value)
-    return ok and not secret
-end
-
-local function tableOK(value)
-    if not readable(value) or type(value) ~= "table" then return false end
-    if type(canaccesstable) ~= "function" then return true end
-    local ok, allowed = pcall(canaccesstable, value)
-    return ok and readable(allowed) and allowed == true
-end
+local readable = Safe.readable
+local tableOK  = Safe.tableOK
 
 local function field(value, key)
     if not readable(value) or not value then return nil, false end
@@ -23,74 +17,28 @@ local function field(value, key)
     return nil, false
 end
 
-local function identity()
-    if type(UnitGUID) ~= "function" then return nil end
-    local ok, value = pcall(UnitGUID, "player")
-    if ok and readable(value) and type(value) == "string" and value:match("^Player%-") then return value end
+local function isSellJunk()
+    return DB.Get("merchant", "sellJunk", false) == true
 end
 
-local function initialize()
-    character = nil
-    local db, guid = TigerioForeverToolboxDB, identity()
-    if not tableOK(db) or not guid then return false end
-    local data, ok = field(db, "merchant")
-    if not ok then return false end
-    if data == nil then
-        data = {version = 1, characters = {}}
-        if not pcall(function() db.merchant = data end) then return false end
-    end
-    if not tableOK(data) or field(data, "version") ~= 1 then return false end
-    local entries = field(data, "characters")
-    if not tableOK(entries) then return false end
-    local entry, entryOK = field(entries, guid)
-    if not entryOK then return false end
-    if entry == nil then
-        entry = {sellJunk = false, autoRepair = false}
-        if not pcall(function() entries[guid] = entry end) then return false end
-    end
-    if not tableOK(entry) then return false end
-    local sell, sellOK = field(entry, "sellJunk")
-    local repair, repairOK = field(entry, "autoRepair")
-    if not sellOK or not repairOK or (sell ~= nil and type(sell) ~= "boolean")
-        or (repair ~= nil and type(repair) ~= "boolean") then return false end
-    character = entry
-    return true
-end
-
-local function current()
-    local db, guid = TigerioForeverToolboxDB, identity()
-    if not character or not guid or not tableOK(db) then return false end
-    local data = field(db, "merchant")
-    local entries = field(data, "characters")
-    return tableOK(data) and field(data, "version") == 1 and tableOK(entries)
-        and field(entries, guid) == character
-end
-
-local function notify()
-    if type(toolbox.onGlobalUIChanged) == "function" then pcall(toolbox.onGlobalUIChanged) end
+local function isAutoRepair()
+    return DB.Get("merchant", "autoRepair", false) == true
 end
 
 function toolbox.getMerchantOptions()
-    if not current() then return nil, "商人设置不可用" end
-    local sell, sellOK = field(character, "sellJunk")
-    local repair, repairOK = field(character, "autoRepair")
-    if not sellOK or not repairOK or (sell ~= nil and type(sell) ~= "boolean")
-        or (repair ~= nil and type(repair) ~= "boolean") then return nil, "商人设置不可用" end
-    return {sellJunk = sell == true, autoRepair = repair == true}
+    return {sellJunk = isSellJunk(), autoRepair = isAutoRepair()}
 end
 
 function toolbox.setMerchantOption(key, value)
     if (key ~= "sellJunk" and key ~= "autoRepair") or type(value) ~= "boolean" then return false, "设置无效" end
-    if not current() then return false, "商人设置不可用" end
-    if not pcall(function() character[key] = value end) then return false, "商人设置无法保存" end
-    -- Disabling an option cancels any remaining queued sales immediately.
+    DB.Set("merchant", key, value)
     if key == "sellJunk" and not value then generation = generation + 1 end
-    notify()
+    Events.Emit("SETTINGS_CHANGED", "merchant")
     return true
 end
 
 local function available(session)
-    if not merchantOpen or session ~= generation or not current() then return false end
+    if not merchantOpen or session ~= generation then return false end
     local frame = _G.MerchantFrame
     if not readable(frame) or not frame or type(frame.IsShown) ~= "function" then return false end
     local ok, shown = pcall(frame.IsShown, frame)
@@ -165,7 +113,7 @@ local function inspect(bag, slot)
 end
 
 local function repair(session)
-    if not available(session) or field(character, "autoRepair") ~= true then return end
+    if not available(session) or not isAutoRepair() then return end
     if type(CanMerchantRepair) ~= "function" or type(GetRepairAllCost) ~= "function"
         or type(GetMoney) ~= "function" or type(RepairAllItems) ~= "function" then return end
     local ok, can = pcall(CanMerchantRepair)
@@ -180,7 +128,7 @@ local function repair(session)
 end
 
 local function beginSales(session)
-    if not available(session) or field(character, "sellJunk") ~= true or not cursorClear() then return end
+    if not available(session) or not isSellJunk() or not cursorClear() then return end
     if not C_Container or type(C_Container.GetContainerNumSlots) ~= "function"
         or type(C_Container.UseContainerItem) ~= "function" or not C_Timer or type(C_Timer.After) ~= "function" then return end
     local lastBag = NUM_BAG_SLOTS
@@ -211,7 +159,7 @@ local function beginSales(session)
     end
     local index = 1
     local function nextSale()
-        if not available(session) or field(character, "sellJunk") ~= true or not cursorClear() then return end
+        if not available(session) or not isSellJunk() or not cursorClear() then return end
         local old = queue[index]
         if not old then return end
         local now, pending = inspect(old.bag, old.slot)
@@ -241,8 +189,7 @@ for _, event in ipairs({"PLAYER_LOGIN", "MERCHANT_SHOW", "MERCHANT_CLOSED",
 end
 driver:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
-        initialize()
-        notify()
+        DB.Ensure()
     elseif event == "MERCHANT_CLOSED" then
         merchantOpen = false
         generation = generation + 1
@@ -254,7 +201,7 @@ driver:SetScript("OnEvent", function(_, event)
         merchantOpen = true
         generation = generation + 1
         local session = generation
-        if current() and C_Timer and type(C_Timer.After) == "function" then
+        if C_Timer and type(C_Timer.After) == "function" then
             C_Timer.After(0, function()
                 if not available(session) then return end
                 repair(session)

@@ -1,40 +1,37 @@
-# Tigerio’s Forever Toolbox v0.3.0
+# Tigerio’s Forever Toolbox v1.0.0
 
-**Tigerio 的无限升级工具箱**：面向国服《魔兽世界：无限》（`Interface: 16001`）的**练级辅助、冒险准备与冒险编年史工具箱**。
+**Tigerio 的无限练级工具箱**：面向国服《魔兽世界：无限》（`Interface: 16001`）的**极简升级随行助手（Leveling Companion）**。
 
-> **v0.3.0 架构分工说明**：自 `v0.3.0` 起，原内置的全部界面与战斗 HUD 模块（铜金实战 HUD、全职业增益监控、独立安全小队、焦点框体、动作条、方形小地图、聊天过滤、背包冷却栏、通用窗口拖动与姓名板增强）已完整迁入独立旗舰 UI 插件 **[`TigerUI`](../TigerUI/README.md)（`/tui`）**。  
-> 本插件瘦身聚焦核心强项，且**完整保留 `TigerioForeverToolboxDB` 中所有历史数据与编年史结构**——既 100% 兼容离线统计分析工具 [`tools/tigerio_stats`](tools/tigerio_stats)，又支持在 `TigerUI` 中随时一键只读无损导入旧 UI 配置。
+> **生态分工定位**：本插件专注升级过程中最常用、轻量且无替代的随行效率功能；界面美化与战斗 HUD 由 `TigerUI`（`/tui`）负责，专业追踪由 `ProfStar`/`CraftForge` 负责，长期冒险编年史由 `ForeverTale` 负责。  
+> **历史数据零丢失**：升级至 `v1.0.0`（`schemaVersion = 3`）时，仅写入全新 `db.config` 节点，**完整只读保留 `TigerioForeverToolboxDB` 中所有历史键**（`characters`、`telemetry`、`mapTime`、`companions`、`luck`、`hud`、`buffWatch`、`profiles`、`professionProgress`、`merchant`），继续兼容 `TigerUI` 一键只读导入与离线统计工具 [`tools/tigerio_stats`](tools/tigerio_stats)。
 
-## 核心功能模块
+## 核心功能（顶部 4 标签 · 680×480 紧凑窗口）
 
-### 1. 练级与冒险准备（`/tft leveling` / `prof` / `dungeon` / `weapon`）
-- **背包装备升级弹窗（GearHints + GearPopup）**：检测背包中可比较的更高装等候选装备，支持悬停对比、翻页切换与脱战安全一键换装。
-- **专业进度追踪（ProfessionProgress）**：读取当前角色专业等级与升级参考进度，支持关闭提醒；同时加载 `ProfStar` 时自动退让聊天上限提醒，避免重复刷屏。
-- **五人副本任务手册（DungeonGuide）**：内置副本任务线索与参考链接，支持只读接入 `QuestieDB` 查询候选任务与前置链。
-- **武器大师查询（WeaponMasters）**：按武器类别与阵营快速查询主城武器大师位置。
-- **商人自动化与邮箱助手**：访问商人时可开关自动出售灰色物品 / 自动修理装备；邮箱发件栏提供同账号角色与好友快捷选择。
-
-### 2. 冒险编年史（`/tft cal` / `map` / `party` / `luck`）
-- **升级日历（PlayedTime + Calendar）**：按日记录在线时长与每级升级时间，支持导入 `AdventureJournal` 历史升级记录。
-- **地图时长统计（MapTime）**：统计当前角色在各地图的累计停留时间。
-- **同行记录（Companions）**：记录五人小队同行队友与当前好友状态。
-- **奇珍图鉴小游戏（LuckCatalog / LuckCore）**：本地虚拟收藏与碎片抽卡保底小游戏。
-- **本地成长遥测（Telemetry）**：记录升级与装备变化快照，供 [`tools/tigerio_stats`](tools/tigerio_stats) 离线导出与统计分析。
-
-### 3. 生态协作与旧命令引导
-- 自动同步 `TigerUI_API.GetThemeTokens()` 配色，与 `TigerUI` 保持一致视觉风格。
-- 输入旧 UI 命令（`/tfthud`、`/tftui`、`/tft hud`、`/tft buff`、`/tft ui`、`/tft bars`、`/tft chat`、`/tft layout`、`/tft move`）时：若已安装 `TigerUI` 将自动跳转至对应 `/tui` 设置页；未安装时打印清晰迁移引导。
+1. **总览与备战（`/tft`）**
+   - **4 项实时状态卡片**：帐篷与双倍经验、普通背包空位与最低装备耐久、未分配天赋与待换高装等件数、炉石冷却与休息区状态。
+   - **升级单行待办与温和预警**：升级时脱战输出单条待办（天赋点、职业训练师、10/14/20/40 级关键节点、低耐久/低空位/待换装备），低耐久与低背包空位阈值可调或关闭。
+   - **全功能一屏开关**：帐篷监控、背包装备升级弹窗、升级待办、商人自动卖灰/修装、邮箱快捷收件人，一键恢复默认设置。
+2. **帐篷与经验监控（`/tft tent`）**
+   - 实时监测双倍休息经验池、无限服「强化休息」1 小时冷却（`1227491` / `1229451`）、「温馨营火」（`1229739`）坐火进度与自有帐篷状态（资深探险帐篷 `288185` / 制皮帐篷 `279978` 等）。
+   - 支持可拖动悬浮条、聊天与音效提醒、稍后提醒、常驻状态条与战斗中自动隐藏；满级或锁定经验角色自动静默。
+   - 可选额外经验续航监测：**舒适睡袋**（`429959`，+3% 经验）与**进食充分**（+5% 杀怪经验）。
+3. **副本任务手册（`/tft dungeon`）**
+   - 内置 5 人升级副本任务线索与参考信息，支持只读读取 `QuestieDB` / `Questie` 数据展示候选任务与前置链。
+4. **武器大师查询（`/tft weapon`）**
+   - 按武器类别与阵营快速查询各主城武器大师位置。
+5. **常驻静默效率组件**
+   - **背包装备升级弹窗（`GearHints` + `GearPopup`）**：拾取可穿戴更高装等装备时提供悬停对比与脱战一键换装。
+   - **商人自动化（`MerchantAutomation`）**：访问商人时按开关自动出售可确认的灰色垃圾与个人金币修装。
+   - **邮箱快捷收件人（`MailRecipients`）**：在发件栏旁提供同账号角色与好友快捷选择，不接管发送流程。
 
 ## 安装与常用命令
 
-将 `TigerioForeverToolbox` 目录放入客户端 `Interface/AddOns/TigerioForeverToolbox/`，启用后使用：
+将 `TigerioForeverToolbox` 目录放入客户端 `Interface/AddOns/TigerioForeverToolbox/`，启用后使用（亦可通过小地图按钮左键/右键或角色面板侧边标签打开）：
 
-- `/tft` — 打开 / 关闭工具箱主窗口
-- `/tft leveling | prof | dungeon | weapon` — 练级辅助 / 专业进度 / 副本任务 / 武器大师
-- `/tft cal | map | party | luck` — 升级日历 / 地图时长 / 同行记录 / 奇珍图鉴
-- `/tft profile | log | debug` — 配置方案 / 更新日志 / 共存诊断
-
-## 验证状态
-
-- **本地自动化验证**：`luajit tools/verify_addon.lua`（TOC 校验、10 个保留页面、历史数据保真、`ProfStar` 退让与 `TigerUI` 跳转协作）与 `python3 -m unittest discover -s tools/tigerio_stats` 全部通过。
-- **游戏客户端实机验收**：当前环境未挂载无限服客户端目录，仍待实机客户端最终验收。
+- `/tft` — 打开或关闭练级总览面板
+- `/tft tent` — 打开帐篷与经验监控设置
+- `/tft dungeon` — 打开 5 人副本任务手册
+- `/tft weapon` — 打开武器大师查询
+- `/tft log` — 打开独立更新日志弹窗
+- `/tft debug` — 输出运行诊断信息
+- `/tft help` — 查看命令帮助
